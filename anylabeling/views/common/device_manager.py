@@ -7,6 +7,15 @@ logger = logging.getLogger(__name__)
 DeviceType = Literal["CPU", "GPU", "AUTO"]
 
 
+def _is_opencv_cuda_available() -> bool:
+    """Check if OpenCV CUDA backend is available."""
+    try:
+        import cv2
+        return cv2.cuda.getCudaEnabledDeviceCount() > 0
+    except Exception:
+        return False
+
+
 class DeviceManager:
     _instance = None
 
@@ -22,6 +31,7 @@ class DeviceManager:
         self._initialized = True
         self._preferred_device = None
         self._available_providers = None
+        self._opencv_cuda_available = None
 
     def get_device(self) -> str:
         if self._preferred_device:
@@ -70,6 +80,16 @@ class DeviceManager:
                 self._available_providers = []
 
         return "CUDAExecutionProvider" in self._available_providers
+
+    def is_opencv_cuda_available(self) -> bool:
+        """Check if OpenCV CUDA backend is available."""
+        if self._opencv_cuda_available is None:
+            self._opencv_cuda_available = _is_opencv_cuda_available()
+            if self._opencv_cuda_available:
+                logger.info("OpenCV CUDA is available")
+            else:
+                logger.info("OpenCV CUDA is not available")
+        return self._opencv_cuda_available
 
     def _load_from_config(self) -> Optional[str]:
         try:
