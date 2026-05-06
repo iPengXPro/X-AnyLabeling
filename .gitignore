@@ -1,3 +1,6 @@
+
+examples/cpp/yolox_dwpose_inference
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
