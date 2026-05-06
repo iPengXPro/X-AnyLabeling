@@ -1326,6 +1326,7 @@ class LabelConverter:
                         pose_data[group_id] = {
                             "rectangle": [],
                             "keypoints": {},
+                            "box_label": None,  # 初始化 box_label
                         }
                     if shape_type == "rectangle":
                         if len(points) == 2:
@@ -1336,11 +1337,15 @@ class LabelConverter:
                         x, y = points[0]
                         difficult = shape.get("difficult", False)
                         visible = 1 if difficult is True else 2
+                        # 使用关键点的 label（数字索引）作为 key
                         pose_data[group_id]["keypoints"][label] = [
                             x,
                             y,
                             visible,
                         ]
+                        # 如果没有矩形框，使用 pose_classes 中的第一个类别作为默认类别
+                        if pose_data[group_id]["box_label"] is None:
+                            pose_data[group_id]["box_label"] = list(self.pose_classes.keys())[0]
                     is_empty_file = False
             if mode == "pose":
                 classes = list(self.pose_classes.keys())
@@ -1349,9 +1354,28 @@ class LabelConverter:
                 )
                 for data in pose_data.values():
                     box_label = data["box_label"]
+                    if box_label is None or box_label not in classes:
+                        continue  # 跳过没有类别的样本
                     box_index = classes.index(box_label)
                     kpt_names = self.pose_classes[box_label]
                     rectangle = data["rectangle"]
+
+                    # 如果没有矩形框，从关键点计算边界框
+                    if not rectangle:
+                        keypoints_list = list(data["keypoints"].values())
+                        if not keypoints_list:
+                            continue  # 没有关键点，跳过
+                        xs = [kpt[0] for kpt in keypoints_list]
+                        ys = [kpt[1] for kpt in keypoints_list]
+                        x_min, x_max = min(xs), max(xs)
+                        y_min, y_max = min(ys), max(ys)
+                        rectangle = [
+                            [x_min, y_min],
+                            [x_max, y_min],
+                            [x_max, y_max],
+                            [x_min, y_max],
+                        ]
+
                     x_center = (rectangle[0][0] + rectangle[2][0]) / (
                         2 * image_width
                     )
@@ -1370,15 +1394,17 @@ class LabelConverter:
                     h = round(height, 6)
                     label = f"{box_index} {x} {y} {w} {h}"
                     keypoints = data["keypoints"]
-                    for name in kpt_names:
+                    # 按索引顺序输出关键点（keypoints 的 key 是数字索引 "0", "1", "2"...）
+                    for i in range(len(kpt_names)):
+                        idx = str(i)
                         # 0: Invisible, 1: Occluded, 2: Visible
-                        if name not in keypoints:
+                        if idx not in keypoints:
                             if self.has_visible:
                                 label += " 0 0 0"
                             else:
                                 label += " 0 0"
                         else:
-                            x, y, visible = keypoints[name]
+                            x, y, visible = keypoints[idx]
                             x = round((int(x) / image_width), 6)
                             y = round((int(y) / image_height), 6)
                             if self.has_visible:
