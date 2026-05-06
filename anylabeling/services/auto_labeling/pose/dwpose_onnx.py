@@ -38,9 +38,9 @@ def preprocess(
         resized_img, scale = top_down_affine(input_size, scale, center, img)
 
         # normalize image
-        mean = np.array([123.675, 116.28, 103.53])
-        std = np.array([58.395, 57.12, 57.375])
-        resized_img = (resized_img - mean) / std
+        mean = np.array([123.675, 116.28, 103.53], dtype=np.float32)
+        std = np.array([58.395, 57.12, 57.375], dtype=np.float32)
+        resized_img = (resized_img.astype(np.float32) - mean) / std
 
         out_img.append(resized_img)
         out_center.append(center)
@@ -63,11 +63,11 @@ def inference(sess, img):
     # build input
     for i in range(len(img)):
         input = img[i].transpose(2, 0, 1)
-        input = input[None, :, :, :]
+        input = input[None, :, :, :].astype(np.float32)
 
-        outNames = sess.getUnconnectedOutLayersNames()
-        sess.setInput(input)
-        outputs = sess.forward(outNames)
+        # ONNX Runtime inference
+        input_name = sess.get_inputs()[0].name
+        outputs = sess.run(None, {input_name: input})
         all_out.append(outputs)
 
     return all_out
@@ -286,7 +286,7 @@ def top_down_affine(
     warp_mat = get_warp_matrix(center, scale, rot, output_size=(w, h))
 
     # do affine transform
-    img = cv2.warpAffine(img, warp_mat, warp_size, flags=cv2.INTER_LINEAR)
+    img = cv2.warpAffine(img, warp_mat, warp_size, flags=cv2.INTER_LINEAR).astype(np.float32)
 
     return img, bbox_scale
 

@@ -9,6 +9,7 @@ from anylabeling.app_info import __preferred_device__
 from anylabeling.views.labeling.shape import Shape
 from anylabeling.views.labeling.logger import logger
 from anylabeling.views.labeling.utils.opencv import qt_img_to_rgb_cv_img
+from anylabeling.views.common.device_manager import device_manager
 from .model import Model
 from .types import AutoLabelingResult
 from .pose.dwpose_onnx import inference_pose
@@ -70,23 +71,28 @@ class YOLOX_DWPose(Model):
         if "OMP_NUM_THREADS" in os.environ:
             sess_opts.inter_op_num_threads = int(os.environ["OMP_NUM_THREADS"])
 
-        if __preferred_device__ == "GPU":
+        # Use device_manager to check if OpenCV CUDA is available
+        opencv_cuda_available = device_manager.is_opencv_cuda_available()
+        if __preferred_device__ == "GPU" and opencv_cuda_available:
             ox_providers = ["CUDAExecutionProvider"]
-            backend = cv2.dnn.DNN_BACKEND_CUDA
-            cv_providers = cv2.dnn.DNN_TARGET_CUDA
         else:
             ox_providers = ["CPUExecutionProvider"]
-            backend = cv2.dnn.DNN_BACKEND_OPENCV
-            cv_providers = cv2.dnn.DNN_TARGET_CPU
+            if __preferred_device__ == "GPU" and not opencv_cuda_available:
+                logger.warning(
+                    "OpenCV CUDA not available. Falling back to CPU for OpenCV models."
+                )
 
         self.det_net = ort.InferenceSession(
             det_model_abs_path,
             providers=ox_providers,
             sess_options=sess_opts,
         )
-        self.pose_net = cv2.dnn.readNetFromONNX(pose_model_abs_path)
-        self.pose_net.setPreferableBackend(backend)
-        self.pose_net.setPreferableTarget(cv_providers)
+        # 使用 ONNX Runtime 加载姿态模型，支持 GPU 加速
+        self.pose_net = ort.InferenceSession(
+            pose_model_abs_path,
+            providers=ox_providers,
+            sess_options=sess_opts,
+        )
 
         self.p6 = self.config["p6"]
         self.draw_det_box = self.config["draw_det_box"]
@@ -208,6 +214,7 @@ class YOLOX_DWPose(Model):
 
         # Output
         shapes = []
+        group_id = 0  # 每个检测对象分配唯一的 group_id
         for box, _, cls_inds, kpt_points, kpt_scores in zip(
             final_boxes, final_scores, final_cls_inds, keypoints, scores
         ):
@@ -216,6 +223,7 @@ class YOLOX_DWPose(Model):
                 rectangle_shape = Shape(
                     label=str(self.det_classes[int(cls_inds)]),
                     shape_type="rectangle",
+                    group_id=group_id,
                 )
                 rectangle_shape.add_point(QtCore.QPointF(x1, y1))
                 rectangle_shape.add_point(QtCore.QPointF(x2, y1))
@@ -228,11 +236,18 @@ class YOLOX_DWPose(Model):
                 kpt_point, kpt_score = kpt_points[i], kpt_scores[i]
                 if kpt_score <= self.kpt_thr:
                     continue
-                point_shape = Shape(label=str(i), shape_type="point", flags={})
+                point_shape = Shape(
+                    label=str(i),
+                    shape_type="point",
+                    flags={},
+                    group_id=group_id,
+                )
                 point_shape.add_point(
                     QtCore.QPointF(kpt_point[0], kpt_point[1])
                 )
                 shapes.append(point_shape)
+
+            group_id += 1  # 下一个检测对象使用新的 group_id
 
         result = AutoLabelingResult(shapes, replace=True)
 
