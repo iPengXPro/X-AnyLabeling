@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import time
 import subprocess
+import datetime
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -18,6 +19,8 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSpinBox,
+    QCheckBox,
+    QGroupBox,
     QApplication,
 )
 
@@ -31,13 +34,22 @@ from anylabeling.views.labeling.utils.style import (
     get_cancel_btn_style,
 )
 from anylabeling.views.labeling.widgets import Popup
+from anylabeling.config import get_config, save_config
 
+#获取时间戳转字符串
+def get_timestr():
+    tmstr = datetime.datetime.now().strftime("%Y%m%d%H%M%S-")
+    return tmstr
 
 class FrameExtractionDialog(QDialog):
-    def __init__(self, parent=None, total_frames=0, fps=0):
+    def __init__(self, parent=None, total_frames=0, fps=0, video_width=0, video_height=0, saved_crop_config=None, default_prefix=None):
         super().__init__(parent)
         self.total_frames = total_frames
         self.fps = fps
+        self.video_width = video_width
+        self.video_height = video_height
+        self.saved_crop_config = saved_crop_config or {}
+        self.default_prefix = default_prefix
         self.setup_ui()
 
     def setup_ui(self):
@@ -69,7 +81,9 @@ class FrameExtractionDialog(QDialog):
         prefix_label = QLabel(self.tr("Filename prefix:"))
         self.prefix_edit = QLineEdit()
         base_style = ChatbotDialogStyle.get_settings_edit_style()
-        self.prefix_edit.setStyleSheet(base_style + """
+        self.prefix_edit.setStyleSheet(
+            base_style
+            + """
             QLineEdit {
                 padding-top: 6px;
                 padding-right: 8px;
@@ -77,11 +91,12 @@ class FrameExtractionDialog(QDialog):
                 padding-left: 8px;
                 min-height: 28px;
             }
-            """)
-        self.prefix_edit.setText("frame_")
+            """
+        )
+        self.prefix_edit.setText(self.default_prefix if self.default_prefix else get_timestr())
         prefix_layout.addWidget(prefix_label)
         prefix_layout.addWidget(self.prefix_edit)
-        prefix_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        prefix_layout.setAlignment(Qt.AlignVCenter)
 
         # Sequence length input
         seq_layout = QHBoxLayout()
@@ -108,6 +123,147 @@ class FrameExtractionDialog(QDialog):
         self.update_example()
         layout.addWidget(self.example_label)
 
+        # === Crop Region Settings ===
+        crop_group = QGroupBox(self.tr("Crop Region (Optional)"))
+        crop_group.setStyleSheet(
+            """
+            QGroupBox {
+                font-weight: bold;
+                border: 1px solid #555;
+                border-radius: 5px;
+                margin-top: 10px;
+                padding-top: 10px;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 5px;
+            }
+            """
+        )
+        crop_layout = QVBoxLayout()
+        crop_layout.setSpacing(6)
+
+        # Enable crop checkbox - load saved value
+        self.enable_crop_checkbox = QCheckBox(self.tr("Enable crop"))
+        saved_enable = self.saved_crop_config.get("enable", False)
+        self.enable_crop_checkbox.setChecked(saved_enable)
+        self.enable_crop_checkbox.setStyleSheet(
+            """
+            QCheckBox {
+                spacing: 5px;
+            }
+            QCheckBox::indicator {
+                width: 18px;
+                height: 18px;
+            }
+            """
+        )
+        crop_layout.addWidget(self.enable_crop_checkbox)
+
+        # Video size info
+        if self.video_width > 0 and self.video_height > 0:
+            size_info_label = QLabel(
+                self.tr(f"Video size: {self.video_width} x {self.video_height}")
+            )
+            size_info_label.setStyleSheet("color: #888; font-size: 11px;")
+            crop_layout.addWidget(size_info_label)
+
+        # Crop coordinates input - load saved values (use QLineEdit instead of QSpinBox)
+        coords_layout = QHBoxLayout()
+        coords_layout.addWidget(QLabel(self.tr("X1:")))
+        self.crop_x1_edit = QLineEdit()
+        saved_x1 = self.saved_crop_config.get("x1", 0)
+        self.crop_x1_edit.setText(str(saved_x1))
+        self.crop_x1_edit.setMinimumWidth(60)
+        self.crop_x1_edit.setStyleSheet(
+            base_style
+            + """
+            QLineEdit {
+                padding-top: 4px;
+                padding-right: 6px;
+                padding-bottom: 4px;
+                padding-left: 6px;
+                min-height: 24px;
+            }
+            """
+        )
+        coords_layout.addWidget(self.crop_x1_edit)
+
+        coords_layout.addWidget(QLabel(self.tr("Y1:")))
+        self.crop_y1_edit = QLineEdit()
+        saved_y1 = self.saved_crop_config.get("y1", 0)
+        self.crop_y1_edit.setText(str(saved_y1))
+        self.crop_y1_edit.setMinimumWidth(60)
+        self.crop_y1_edit.setStyleSheet(
+            base_style
+            + """
+            QLineEdit {
+                padding-top: 4px;
+                padding-right: 6px;
+                padding-bottom: 4px;
+                padding-left: 6px;
+                min-height: 24px;
+            }
+            """
+        )
+        coords_layout.addWidget(self.crop_y1_edit)
+
+        coords_layout.addWidget(QLabel(self.tr("X2:")))
+        self.crop_x2_edit = QLineEdit()
+        saved_x2 = self.saved_crop_config.get("x2", self.video_width if self.video_width > 0 else 0)
+        self.crop_x2_edit.setText(str(saved_x2))
+        self.crop_x2_edit.setMinimumWidth(60)
+        self.crop_x2_edit.setStyleSheet(
+            base_style
+            + """
+            QLineEdit {
+                padding-top: 4px;
+                padding-right: 6px;
+                padding-bottom: 4px;
+                padding-left: 6px;
+                min-height: 24px;
+            }
+            """
+        )
+        coords_layout.addWidget(self.crop_x2_edit)
+
+        coords_layout.addWidget(QLabel(self.tr("Y2:")))
+        self.crop_y2_edit = QLineEdit()
+        saved_y2 = self.saved_crop_config.get("y2", self.video_height if self.video_height > 0 else 0)
+        self.crop_y2_edit.setText(str(saved_y2))
+        self.crop_y2_edit.setMinimumWidth(60)
+        self.crop_y2_edit.setStyleSheet(
+            base_style
+            + """
+            QLineEdit {
+                padding-top: 4px;
+                padding-right: 6px;
+                padding-bottom: 4px;
+                padding-left: 6px;
+                min-height: 24px;
+            }
+            """
+        )
+        coords_layout.addWidget(self.crop_y2_edit)
+
+        crop_layout.addLayout(coords_layout)
+
+        # Crop size preview
+        self.crop_size_label = QLabel()
+        self.update_crop_size()
+        crop_layout.addWidget(self.crop_size_label)
+
+        crop_group.setLayout(crop_layout)
+        layout.addWidget(crop_group)
+
+        # Connect crop signals
+        self.enable_crop_checkbox.stateChanged.connect(self.update_crop_size)
+        self.crop_x1_edit.textChanged.connect(self.update_crop_size)
+        self.crop_y1_edit.textChanged.connect(self.update_crop_size)
+        self.crop_x2_edit.textChanged.connect(self.update_crop_size)
+        self.crop_y2_edit.textChanged.connect(self.update_crop_size)
+
         # Buttons
         button_layout = QHBoxLayout()
         ok_button = QPushButton(self.tr("OK"))
@@ -127,26 +283,78 @@ class FrameExtractionDialog(QDialog):
         self.seq_spin.valueChanged.connect(self.update_example)
 
         self.setLayout(layout)
-        self.resize(480, 240)
+        self.resize(480, 320)
 
     def update_example(self):
         example = f"{self.prefix_edit.text()}{str(1).zfill(self.seq_spin.value())}.jpg"
         template = self.tr("Example output: {example}")
         self.example_label.setText(template.format(example=example))
 
+    def update_crop_size(self):
+        if self.enable_crop_checkbox.isChecked():
+            try:
+                x1 = int(self.crop_x1_edit.text() or 0)
+                y1 = int(self.crop_y1_edit.text() or 0)
+                x2 = int(self.crop_x2_edit.text() or 0)
+                y2 = int(self.crop_y2_edit.text() or 0)
+                width = max(0, x2 - x1)
+                height = max(0, y2 - y1)
+                self.crop_size_label.setText(
+                    self.tr(f"Crop size: {width} x {height}")
+                )
+                self.crop_size_label.setStyleSheet("color: #4CAF50; font-size: 11px;")
+            except ValueError:
+                self.crop_size_label.setText(self.tr("Invalid coordinates"))
+                self.crop_size_label.setStyleSheet("color: #f44336; font-size: 11px;")
+        else:
+            self.crop_size_label.setText(self.tr("Crop disabled - full frame will be extracted"))
+            self.crop_size_label.setStyleSheet("color: #888; font-size: 11px;")
+
     def get_values(self):
+        crop_enabled = self.enable_crop_checkbox.isChecked()
+        crop_box = None
+        if crop_enabled:
+            try:
+                crop_box = [
+                    int(self.crop_x1_edit.text() or 0),
+                    int(self.crop_y1_edit.text() or 0),
+                    int(self.crop_x2_edit.text() or 0),
+                    int(self.crop_y2_edit.text() or 0),
+                ]
+            except ValueError:
+                crop_box = [0, 0, 0, 0]
         return (
             self.interval_spin.value(),
             self.prefix_edit.text(),
             self.seq_spin.value(),
+            crop_box,
         )
 
+    def get_crop_config(self):
+        """Return crop config for saving"""
+        try:
+            x1 = int(self.crop_x1_edit.text() or 0)
+            y1 = int(self.crop_y1_edit.text() or 0)
+            x2 = int(self.crop_x2_edit.text() or 0)
+            y2 = int(self.crop_y2_edit.text() or 0)
+        except ValueError:
+            x1, y1, x2, y2 = 0, 0, 0, 0
+        return {
+            "enable": self.enable_crop_checkbox.isChecked(),
+            "x1": x1,
+            "y1": y1,
+            "x2": x2,
+            "y2": y2,
+        }
 
-def extract_frames_from_video(self, input_file, out_dir):
+
+def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
+        extract_interval=None, extract_prefix=None, extract_seq_len=None, extract_crop_box=None):
     temp_video_path = None
     video_capture = None
     opened_successfully = False
     ffmpeg_path = None
+    show_dialog = (extract_interval is None)
 
     try:
         input_file_str = str(input_file)
@@ -162,14 +370,16 @@ def extract_frames_from_video(self, input_file, out_dir):
             )
 
             try:
+                with open(input_file, "rb") as f:
+                    video_data = f.read()
                 _, ext = osp.splitext(input_file)
                 suffix = ext if ext else ".mp4"
                 temp_file = tempfile.NamedTemporaryFile(
                     suffix=suffix, delete=False
                 )
                 temp_video_path = temp_file.name
+                temp_file.write(video_data)
                 temp_file.close()
-                shutil.copy2(input_file, temp_video_path)
                 logger.debug(
                     f"Writing video data to temporary file: {temp_video_path}"
                 )
@@ -199,6 +409,9 @@ def extract_frames_from_video(self, input_file, out_dir):
         # --- Proceed with frame extraction settings ---
         total_frames = int(video_capture.get(cv2.CAP_PROP_FRAME_COUNT))
         fps = video_capture.get(cv2.CAP_PROP_FPS)
+        video_width = int(video_capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+        video_height = int(video_capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
         # Handle cases where fps might be 0 or invalid
         if not fps or fps <= 0:
             logger.warning(
@@ -206,18 +419,32 @@ def extract_frames_from_video(self, input_file, out_dir):
             )
             fps = 30.0  # Assign a default FPS
         logger.info(
-            f"Video opened: Total Frames ~{total_frames}, FPS ~{fps:.2f}"
+            f"Video opened: Total Frames ~{total_frames}, FPS ~{fps:.2f}, Size: {video_width}x{video_height}"
         )
 
-        dialog = FrameExtractionDialog(self, total_frames, fps)
-        if not dialog.exec():
-            logger.info(
-                "Frame extraction cancelled by user in settings dialog."
-            )
-            # video_capture is released in the outer finally block
-            return None
+        # --- Load or use provided extraction settings ---
+        if show_dialog:
+            config = get_config()
+            saved_crop_config = config.get("video_crop", {})
 
-        interval, prefix, seq_len = dialog.get_values()
+            dialog = FrameExtractionDialog(self, total_frames, fps, video_width, video_height, saved_crop_config, default_prefix)
+            if not dialog.exec_():
+                logger.info(
+                    "Frame extraction cancelled by user in settings dialog."
+                )
+                return None
+
+            new_crop_config = dialog.get_crop_config()
+            config["video_crop"] = new_crop_config
+            save_config(config)
+
+            interval, prefix, seq_len, crop_box = dialog.get_values()
+        else:
+            interval = extract_interval
+            prefix = extract_prefix
+            seq_len = extract_seq_len
+            crop_box = extract_crop_box
+
         os.makedirs(out_dir, exist_ok=True)
 
         # --- Check for ffmpeg ---
@@ -225,7 +452,8 @@ def extract_frames_from_video(self, input_file, out_dir):
 
         # Inner try: Handle the actual extraction (ffmpeg or OpenCV)
         try:
-            if ffmpeg_path:
+            if ffmpeg_path and crop_box is None:
+                # Use ffmpeg when no crop is needed (ffmpeg crop filter is complex)
                 logger.info(f"Detected ffmpeg for extraction: {ffmpeg_path}")
                 # --- FFMPEG Path ---
                 # VideoCapture is no longer needed once ffmpeg takes over
@@ -239,9 +467,7 @@ def extract_frames_from_video(self, input_file, out_dir):
                     0,
                     self,  # Range (0,0) makes it indeterminate
                 )
-                progress_dialog.setWindowModality(
-                    Qt.WindowModality.WindowModal
-                )
+                progress_dialog.setWindowModality(Qt.WindowModal)
                 progress_dialog.setWindowTitle(self.tr("Progress"))
                 progress_dialog.setMinimumWidth(400)
                 progress_dialog.setMinimumHeight(150)
@@ -278,8 +504,8 @@ def extract_frames_from_video(self, input_file, out_dir):
                     # Using Popen for potential cancellation, though complex
                     process = subprocess.Popen(
                         cmd,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
                         text=True,
                         encoding="utf-8",
                     )
@@ -312,10 +538,9 @@ def extract_frames_from_video(self, input_file, out_dir):
                         QApplication.processEvents()
                         time.sleep(0.5)
 
-                        (
-                            stdout,
-                            stderr,
-                        ) = process.communicate()  # Get final output
+                        stdout, stderr = (
+                            process.communicate()
+                        )  # Get final output
                         if process.returncode != 0:
                             logger.error(
                                 f"ffmpeg failed with exit code {process.returncode}"
@@ -401,24 +626,32 @@ def extract_frames_from_video(self, input_file, out_dir):
                 if ffmpeg_failed:
                     return None  # Indicate failure if ffmpeg path failed
 
-            else:  # if not ffmpeg_path
-                logger.info("ffmpeg not found. Using OpenCV for extraction.")
+            else:
+                # Use OpenCV when crop is needed or ffmpeg is not available
+                if crop_box:
+                    logger.info(f"Crop enabled: {crop_box}. Using OpenCV for extraction with crop.")
+                else:
+                    logger.info("ffmpeg not found. Using OpenCV for extraction.")
+
                 # --- OpenCV Path ---
                 estimated_frames = (
                     (total_frames + interval - 1) // interval
                     if total_frames > 0 and interval > 0
                     else 0
                 )
+
+                progress_msg = self.tr("Extracting frames (OpenCV)... Please wait...")
+                if crop_box:
+                    progress_msg = self.tr(f"Extracting and cropping frames... Crop: {crop_box[2]-crop_box[0]}x{crop_box[3]-crop_box[1]}")
+
                 progress_dialog = QProgressDialog(
-                    self.tr("Extracting frames (OpenCV)... Please wait..."),
+                    progress_msg,
                     self.tr("Cancel"),
                     0,
                     estimated_frames,
                     self,
                 )
-                progress_dialog.setWindowModality(
-                    Qt.WindowModality.WindowModal
-                )
+                progress_dialog.setWindowModality(Qt.WindowModal)
                 progress_dialog.setWindowTitle(self.tr("Progress"))
                 progress_dialog.setMinimumWidth(400)
                 progress_dialog.setMinimumHeight(150)
@@ -431,6 +664,17 @@ def extract_frames_from_video(self, input_file, out_dir):
                 frame_count = 0
                 saved_frame_count = 0
                 extraction_cancelled = False
+
+                # Prepare crop coordinates
+                if crop_box:
+                    crop_x1, crop_y1, crop_x2, crop_y2 = crop_box
+                    # Ensure crop coordinates are within frame bounds
+                    crop_x1 = max(0, min(crop_x1, video_width))
+                    crop_y1 = max(0, min(crop_y1, video_height))
+                    crop_x2 = max(0, min(crop_x2, video_width))
+                    crop_y2 = max(0, min(crop_y2, video_height))
+                    logger.info(f"Applied crop region: ({crop_x1},{crop_y1}) -> ({crop_x2},{crop_y2})")
+
                 while True:
                     if progress_dialog.wasCanceled():
                         logger.info(
@@ -450,16 +694,27 @@ def extract_frames_from_video(self, input_file, out_dir):
                         break
 
                     if frame_count % interval == 0:
+                        # Apply crop if enabled
+                        if crop_box:
+                            frame_height, frame_width = frame.shape[:2]
+                            # Recalculate crop bounds for current frame
+                            actual_x1 = max(0, min(crop_x1, frame_width))
+                            actual_y1 = max(0, min(crop_y1, frame_height))
+                            actual_x2 = max(0, min(crop_x2, frame_width))
+                            actual_y2 = max(0, min(crop_y2, frame_height))
+
+                            if actual_x2 > actual_x1 and actual_y2 > actual_y1:
+                                frame = frame[actual_y1:actual_y2, actual_x1:actual_x2]
+                            else:
+                                logger.warning(f"Invalid crop region for frame {frame_count}, skipping crop")
+
                         frame_filename = osp.join(
                             out_dir,
                             f"{prefix}{str(saved_frame_count).zfill(seq_len)}.jpg",
                         )
                         try:
-                            write_success = cv2.imwrite(frame_filename, frame)
-                            if not write_success:
-                                logger.error(
-                                    f"Failed to write frame: {frame_filename}"
-                                )
+                            # opencv 保存中文路径的方式
+                            cv2.imencode(".jpg", frame)[1].tofile(frame_filename)
                         except Exception as e:
                             logger.error(
                                 f"Error writing frame {frame_filename}: {e}"
@@ -477,7 +732,6 @@ def extract_frames_from_video(self, input_file, out_dir):
                     logger.warning(
                         f"Extraction cancelled. Frames saved so far (OpenCV): {saved_frame_count}"
                     )
-                    # Decide if cancellation is an error or partial success. Currently returns out_dir.
                 else:
                     logger.info(
                         f"OpenCV extraction finished. Saved frames: {saved_frame_count}"
@@ -536,49 +790,38 @@ def open_video_file(self):
     if not self.may_continue():
         return
 
-    file_filter = "Video Files (*.asf *.avi *.m4v *.mkv *.mov *.mp4 *.mpeg *.mpg *.ts *.wmv);;All Files (*)"
-    input_file, _ = QFileDialog.getOpenFileName(
+    filter = "Video Files (*.asf *.avi *.m4v *.mkv *.mov *.mp4 *.mpeg *.mpg *.ts *.wmv);;All Files (*)"
+    input_files, _ = QFileDialog.getOpenFileNames(
         self,
-        self.tr("Open Video file"),
+        self.tr("Open Video file(s)"),
         "",
-        file_filter,
+        filter,
     )
 
-    if not input_file or not osp.exists(input_file):
-        logger.warning(
-            f"No valid video file selected or file does not exist: {input_file}"
-        )
+    if not input_files:
+        logger.warning("No video files selected.")
         return
 
-    out_dir = osp.join(
-        osp.dirname(input_file), osp.splitext(osp.basename(input_file))[0]
-    )
+    # Single output directory based on first video's name and timestamp
+    first_video = input_files[0]
+    base_dir = osp.dirname(first_video)
+    ts = get_timestr()
+    out_dir = osp.join(base_dir, f"video_frames_{ts}")
 
     if osp.exists(out_dir):
         response = QMessageBox()
-        response.setIcon(QMessageBox.Icon.Warning)
+        response.setIcon(QMessageBox.Warning)
         response.setWindowTitle(self.tr("Warning"))
         response.setText(self.tr("Directory Already Exists"))
-
-        template = (
-            "Directory '{}' already exists. Do you want to overwrite it?"
+        response.setInformativeText(
+            self.tr(f"Directory '{osp.basename(out_dir)}' already exists. Overwrite?")
         )
-        translated_template = self.tr(template)
-        final_text = translated_template.format(osp.basename(out_dir))
-        response.setInformativeText(final_text)
-        response.setStandardButtons(
-            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Ok
-        )
-        response.setDefaultButton(QMessageBox.StandardButton.Ok)
+        response.setStandardButtons(QMessageBox.Cancel | QMessageBox.Ok)
+        response.setDefaultButton(QMessageBox.Ok)
         response.setStyleSheet(get_msg_box_style())
 
-        if response.exec() != QMessageBox.StandardButton.Ok:
-            logger.info(
-                f"User chose not to overwrite existing directory: {out_dir}"
-            )
+        if response.exec_() != QMessageBox.Ok:
             return
-
-        logger.info(f"Removing existing directory: {out_dir}")
         try:
             shutil.rmtree(out_dir)
         except OSError as e:
@@ -589,18 +832,54 @@ def open_video_file(self):
                 icon=new_icon_path("error", "svg"),
             )
             popup.show_popup(self, position="center")
-            return  # Don't proceed if removal fails
+            return
 
-    # Extract frames from video
-    logger.info(f"Starting frame extraction for: {input_file} -> {out_dir}")
-    result_dir = extract_frames_from_video(self, input_file, out_dir)
+    os.makedirs(out_dir, exist_ok=True)
 
-    # Check if extraction process indicated success (returned the directory path)
-    if result_dir:
-        logger.info(
-            f"✅ Frame extraction process finished for directory: {result_dir}"
+    # Show settings dialog once using first video's info
+    first_video_path = input_files[0]
+    video_capture = cv2.VideoCapture(str(first_video_path))
+    total_frames = int(video_capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    fps = video_capture.get(cv2.CAP_PROP_FPS)
+    video_width = int(video_capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+    video_height = int(video_capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    video_capture.release()
+    if not fps or fps <= 0:
+        fps = 30.0
+
+    config = get_config()
+    saved_crop_config = config.get("video_crop", {})
+    dialog = FrameExtractionDialog(self, total_frames, fps, video_width, video_height, saved_crop_config)
+    if not dialog.exec_():
+        return
+    new_crop_config = dialog.get_crop_config()
+    config["video_crop"] = new_crop_config
+    save_config(config)
+    interval, user_prefix, seq_len, crop_box = dialog.get_values()
+
+    result_dir = None
+    for input_file in input_files:
+        if not osp.exists(input_file):
+            logger.warning(f"Video file does not exist: {input_file}")
+            continue
+
+        # Prefix combined: user_prefix + video name
+        video_name = osp.splitext(osp.basename(input_file))[0]
+        combined_prefix = f"{user_prefix}_{video_name}_" if user_prefix else f"{video_name}_"
+        logger.info(f"Starting frame extraction: {input_file} -> {out_dir}")
+        result_dir = extract_frames_from_video(
+            self, input_file, out_dir,
+            default_prefix=combined_prefix,
+            extract_interval=interval,
+            extract_prefix=combined_prefix,
+            extract_seq_len=seq_len,
+            extract_crop_box=crop_box,
         )
-        # Update the canvas only if successful (or partially successful)
+        if result_dir:
+            logger.info(f"Frames extracted for: {video_name}")
+
+    # Import the output folder
+    if result_dir:
         self.import_image_folder(result_dir)
     else:
         logger.warning(

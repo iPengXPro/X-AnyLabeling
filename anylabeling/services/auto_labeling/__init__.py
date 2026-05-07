@@ -285,6 +285,33 @@ _AUTO_LABELING_IOU_MODELS = [
 ]
 
 
+# --- set_sliding_window_mode ---
+_AUTO_LABELING_SLIDING_WINDOW_MODELS = [
+    "yolov5",
+    "yolov5_obb",
+    "yolov6",
+    "yolov7",
+    "yolov8",
+    "yolov8_obb",
+    "yolov9",
+    "yolov10",
+    "yolo11",
+    "yolo11_obb",
+    "yolo12",
+    "yolo26",
+    "yolo26_obb",
+    "damo_yolo",
+    "gold_yolo",
+    "yolo_nas",
+    "rtdetr",
+    "rtdetrv2",
+    "dfine",
+    "rfdetr",
+    "deimv2",
+    "u_rtdetr",
+]
+
+
 # --- set_auto_labeling_preserve_existing_annotations_state ---
 _AUTO_LABELING_PRESERVE_EXISTING_ANNOTATIONS_STATE_MODELS = [
     "remote_server",

@@ -28,6 +28,7 @@ from ..utils import (
     non_max_suppression_end2end,
     calculate_rotation_theta,
 )
+from ..utils.sahi.slicing import get_slice_bboxes
 
 
 class YOLO(Model):
@@ -221,6 +222,11 @@ class YOLO(Model):
         if isinstance(self.classes, dict):
             self.classes = list(self.classes.values())
 
+        # Sliding window inference parameters
+        self.sliding_window_enabled = False
+        self.sliding_window_size = 640
+        self.sliding_window_overlap = 0.25
+
     def set_auto_labeling_conf(self, value):
         """set auto labeling confidence threshold"""
         if value > 0:
@@ -239,6 +245,18 @@ class YOLO(Model):
         """Resets the tracker to its initial state, clearing all tracked objects and internal states."""
         if self.tracker is not None:
             self.tracker.reset()
+
+    def set_sliding_window_mode(self, enabled: bool):
+        """Enable or disable sliding window inference mode"""
+        self.sliding_window_enabled = enabled
+
+    def set_sliding_window_size(self, size: int):
+        """Set the size of each sliding window tile"""
+        self.sliding_window_size = max(128, min(2048, size))
+
+    def set_sliding_window_overlap(self, overlap: float):
+        """Set the overlap ratio between adjacent tiles"""
+        self.sliding_window_overlap = max(0.0, min(0.9, overlap))
 
     def set_auto_labeling_filter_classes(self, class_names: List[str]) -> None:
         """
@@ -457,6 +475,11 @@ class YOLO(Model):
             bbox = pred[:, :5]
             conf = pred[:, -2]
             clas = pred[:, -1]
+
+            # Apply additional NMS for end-to-end OBB models
+            if is_end2end and len(bbox) > 0:
+                keep = self._apply_nms_numpy(bbox, conf, clas, is_obb=True)
+                bbox, conf, clas = bbox[keep], conf[keep], clas[keep]
         elif self.task == "pose":
             pred_kpts = pred[:, 6:]
             if pred.shape[0] != 0:
@@ -469,11 +492,396 @@ class YOLO(Model):
             keypoints = scale_coords(
                 self.input_shape, pred_kpts, self.image_shape
             )
+
+            # Apply additional NMS for end-to-end pose models
+            if is_end2end and len(bbox) > 0:
+                keep = self._apply_nms_numpy(bbox, conf, clas)
+                bbox, conf, clas = bbox[keep], conf[keep], clas[keep]
+                keypoints = keypoints[keep]
         else:
             bbox = pred[:, :4]
             conf = pred[:, 4]
             clas = pred[:, 5]
+
+            # Apply additional NMS for end-to-end det/seg models
+            if is_end2end and len(bbox) > 0:
+                keep = self._apply_nms_numpy(bbox, conf, clas)
+                bbox, conf, clas = bbox[keep], conf[keep], clas[keep]
+                if masks is not None:
+                    masks = masks[keep]
         return (bbox, clas, conf, masks, keypoints)
+
+    def predict_shapes_sliding_window(self, image):
+        """
+        Perform sliding window inference on a large image.
+        Only supports det and obb tasks.
+
+        Args:
+            image: Input image (numpy array, BGR format)
+
+        Returns:
+            List of Shape objects with merged predictions
+        """
+        image_height, image_width = image.shape[:2]
+
+        # Get slice bounding boxes
+        slice_bboxes = get_slice_bboxes(
+            image_height=image_height,
+            image_width=image_width,
+            slice_height=self.sliding_window_size,
+            slice_width=self.sliding_window_size,
+            auto_slice_resolution=False,
+            overlap_height_ratio=self.sliding_window_overlap,
+            overlap_width_ratio=self.sliding_window_overlap,
+        )
+
+        # Collect all predictions from all slices
+        all_object_predictions = []
+        all_obb_shapes = []
+
+        for slice_bbox in slice_bboxes:
+            x_min, y_min, x_max, y_max = slice_bbox
+
+            # Extract tile from image
+            tile = image[y_min:y_max, x_min:x_max]
+
+            # Run inference on tile
+            self.image_shape = tile.shape
+            tile_height, tile_width = tile.shape[:2]
+            if self.model_type == "u_rtdetr":
+                blob = self.preprocess_rtdetr(tile)
+            else:
+                blob = self.preprocess(tile, upsample_mode="letterbox")
+            outputs = self.inference(blob)
+
+            # Debug: log model output shapes for first tile
+            if slice_bbox == slice_bboxes[0]:
+                output_shapes = [
+                    f"output[{j}]={o.shape}" for j, o in enumerate(outputs)
+                ]
+                logger.info(
+                    f"Sliding window model outputs: {', '.join(output_shapes)}"
+                )
+
+            boxes, class_ids, scores, masks, keypoints = self.postprocess(outputs)
+
+            if len(boxes) == 0:
+                continue
+
+            # Debug: log detection info for first tile
+            if slice_bbox == slice_bboxes[0] and len(boxes) > 0:
+                logger.info(
+                    f"Sliding window tile [{x_min},{y_min}]-[{x_max},{y_max}], "
+                    f"tile_shape=({tile_height},{tile_width}), "
+                    f"num_detections={len(boxes)}, "
+                    f"boxes_shape={boxes.shape}, "
+                    f"class_ids_shape={class_ids.shape}, "
+                    f"first_box={boxes[0][:4]}, "
+                    f"first_class_id={class_ids[0]}, "
+                    f"first_score={scores[0]}"
+                )
+
+            # Process detections
+            for i in range(len(boxes)):
+                box = boxes[i]
+                # Handle both 1D and 2D arrays for class_id and score
+                class_id = class_ids[i]
+                if hasattr(class_id, '__len__'):
+                    class_id = class_id[0]
+                class_id = int(class_id)
+
+                score = scores[i]
+                if hasattr(score, '__len__'):
+                    score = score[0]
+                score = float(score)
+
+                # Skip if class_id is out of range
+                if class_id < 0 or class_id >= len(self.classes):
+                    logger.warning(
+                        f"Skipping detection with invalid class_id: {class_id}, "
+                        f"classes length: {len(self.classes)}. "
+                        f"Please check if the model classes match your config file."
+                    )
+                    continue
+
+                if self.task == "det":
+                    # Shift HBB coordinates to original image
+                    x1 = float(box[0]) + x_min
+                    y1 = float(box[1]) + y_min
+                    x2 = float(box[2]) + x_min
+                    y2 = float(box[3]) + y_min
+
+                    all_object_predictions.append({
+                        "x1": x1,
+                        "y1": y1,
+                        "x2": x2,
+                        "y2": y2,
+                        "score": score,
+                        "class_id": class_id,
+                        "label": str(self.classes[class_id]),
+                    })
+
+                elif self.task == "obb":
+                    # Shift OBB center coordinates
+                    cx = float(box[0]) + x_min
+                    cy = float(box[1]) + y_min
+                    w = float(box[2])
+                    h = float(box[3])
+                    angle = float(box[4])
+
+                    # Store shifted OBB for later processing
+                    all_obb_shapes.append({
+                        "box": np.array([cx, cy, w, h, angle]),
+                        "class_id": class_id,
+                        "score": score,
+                    })
+
+        # Merge predictions
+        shapes = []
+
+        if self.task == "det" and all_object_predictions:
+            # Use simple NMS to merge overlapping HBB predictions
+            merged_predictions = self._merge_hbb_predictions(all_object_predictions)
+
+            # Convert back to Shape objects
+            for pred in merged_predictions:
+                shape = Shape(flags={})
+                shape.add_point(QtCore.QPointF(pred["x1"], pred["y1"]))
+                shape.add_point(QtCore.QPointF(pred["x2"], pred["y1"]))
+                shape.add_point(QtCore.QPointF(pred["x2"], pred["y2"]))
+                shape.add_point(QtCore.QPointF(pred["x1"], pred["y2"]))
+                shape.shape_type = "rectangle"
+                shape.closed = True
+                shape.label = pred["label"]
+                shape.score = pred["score"]
+                shape.selected = False
+                shapes.append(shape)
+
+        elif self.task == "obb" and all_obb_shapes:
+            # Simple NMS for OBB based on center distance and size
+            merged_obb = self._merge_obb_predictions(all_obb_shapes)
+            for obb_data in merged_obb:
+                shape = self.create_obb_shape(
+                    obb_data["box"],
+                    obb_data["score"],
+                    obb_data["class_id"],
+                    track_id=[],
+                )
+                shapes.append(shape)
+
+        # Log summary
+        logger.info(
+            f"Sliding window inference complete: "
+            f"{len(slice_bboxes)} tiles processed, "
+            f"{len(all_object_predictions) + len(all_obb_shapes)} raw detections, "
+            f"{len(shapes)} final shapes after NMS"
+        )
+
+        return shapes
+
+    def _merge_hbb_predictions(self, predictions):
+        """
+        Merge overlapping HBB predictions using NMS.
+
+        Args:
+            predictions: List of dicts with keys "x1", "y1", "x2", "y2",
+                        "score", "class_id", "label"
+
+        Returns:
+            List of merged predictions
+        """
+        if not predictions:
+            return []
+
+        # Sort by score descending
+        sorted_preds = sorted(
+            predictions, key=lambda x: x["score"], reverse=True
+        )
+
+        keep = []
+        while sorted_preds:
+            best = sorted_preds.pop(0)
+            keep.append(best)
+
+            # Filter remaining predictions that overlap too much with best
+            remaining = []
+            for pred in sorted_preds:
+                iou = self._calculate_iou(best, pred)
+                # Keep if different class or IoU below threshold
+                if pred["class_id"] != best["class_id"] or iou < self.iou_thres:
+                    remaining.append(pred)
+            sorted_preds = remaining
+
+        return keep
+
+    def _calculate_iou(self, box1, box2):
+        """Calculate IoU between two boxes."""
+        # Calculate intersection
+        x1 = max(box1["x1"], box2["x1"])
+        y1 = max(box1["y1"], box2["y1"])
+        x2 = min(box1["x2"], box2["x2"])
+        y2 = min(box1["y2"], box2["y2"])
+
+        if x2 <= x1 or y2 <= y1:
+            return 0.0
+
+        intersection = (x2 - x1) * (y2 - y1)
+
+        # Calculate union
+        area1 = (box1["x2"] - box1["x1"]) * (box1["y2"] - box1["y1"])
+        area2 = (box2["x2"] - box2["x1"]) * (box2["y2"] - box2["y1"])
+        union = area1 + area2 - intersection
+
+        if union <= 0:
+            return 0.0
+
+        return intersection / union
+
+    def _apply_nms_numpy(self, boxes, scores, classes, iou_threshold=None, is_obb=False):
+        """
+        Apply NMS to numpy arrays of detections.
+
+        Args:
+            boxes: numpy array of shape (n, 4) with [x1, y1, x2, y2] for HBB
+                   or (n, 5) with [cx, cy, w, h, angle] for OBB
+            scores: numpy array of shape (n,) or (n, 1) with confidence scores
+            classes: numpy array of shape (n,) or (n, 1) with class ids
+            iou_threshold: IoU threshold for NMS, defaults to self.iou_thres
+            is_obb: whether boxes are in OBB format
+
+        Returns:
+            numpy array of indices to keep
+        """
+        if len(boxes) == 0:
+            return np.array([], dtype=np.int64)
+
+        if iou_threshold is None:
+            iou_threshold = self.iou_thres
+
+        # Flatten scores and classes if needed
+        scores_flat = scores.flatten() if len(scores.shape) > 1 else scores
+        classes_flat = classes.flatten() if len(classes.shape) > 1 else classes
+
+        # Convert OBB to HBB for IoU calculation
+        if is_obb:
+            # boxes format: [cx, cy, w, h, angle]
+            # Convert to [x1, y1, x2, y2] (axis-aligned bounding box)
+            cx, cy, w, h = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
+            boxes_for_iou = np.stack([
+                cx - w / 2, cy - h / 2,
+                cx + w / 2, cy + h / 2
+            ], axis=1)
+        else:
+            boxes_for_iou = boxes
+
+        # Sort by score descending
+        indices = np.argsort(scores_flat)[::-1]
+
+        keep = []
+        while len(indices) > 0:
+            # Keep the highest scoring detection
+            i = indices[0]
+            keep.append(i)
+
+            if len(indices) == 1:
+                break
+
+            # Calculate IoU with remaining boxes
+            remaining_indices = indices[1:]
+            ious = self._compute_iou_batch(boxes_for_iou[i], boxes_for_iou[remaining_indices])
+
+            # Keep boxes with IoU below threshold OR different class
+            mask = (ious < iou_threshold) | (
+                classes_flat[remaining_indices] != classes_flat[i]
+            )
+            indices = remaining_indices[mask]
+
+        return np.array(keep, dtype=np.int64)
+
+    def _compute_iou_batch(self, box, boxes):
+        """
+        Compute IoU between one box and multiple boxes.
+
+        Args:
+            box: numpy array of shape (4,) with [x1, y1, x2, y2]
+            boxes: numpy array of shape (n, 4) with [x1, y1, x2, y2]
+
+        Returns:
+            numpy array of shape (n,) with IoU values
+        """
+        # Calculate intersection
+        x1 = np.maximum(box[0], boxes[:, 0])
+        y1 = np.maximum(box[1], boxes[:, 1])
+        x2 = np.minimum(box[2], boxes[:, 2])
+        y2 = np.minimum(box[3], boxes[:, 3])
+
+        intersection = np.maximum(0, x2 - x1) * np.maximum(0, y2 - y1)
+
+        # Calculate areas
+        box_area = (box[2] - box[0]) * (box[3] - box[1])
+        boxes_area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
+
+        # Calculate union
+        union = box_area + boxes_area - intersection
+
+        # Avoid division by zero
+        iou = np.where(union > 0, intersection / union, 0)
+        return iou
+
+    def _merge_obb_predictions(self, obb_predictions):
+        """
+        Merge overlapping OBB predictions using simple NMS based on center distance.
+
+        Args:
+            obb_predictions: List of dicts with keys "box", "class_id", "score"
+
+        Returns:
+            List of merged OBB predictions
+        """
+        if not obb_predictions:
+            return []
+
+        # Sort by score descending
+        sorted_preds = sorted(
+            obb_predictions, key=lambda x: x["score"], reverse=True
+        )
+
+        keep = []
+        while sorted_preds:
+            best = sorted_preds.pop(0)
+            keep.append(best)
+
+            # Filter remaining predictions that overlap too much with best
+            remaining = []
+            for pred in sorted_preds:
+                if not self._obb_overlaps(best, pred):
+                    remaining.append(pred)
+            sorted_preds = remaining
+
+        return keep
+
+    def _obb_overlaps(self, pred1, pred2, threshold=0.5):
+        """
+        Check if two OBB predictions overlap significantly.
+        Uses center distance relative to average size as approximation.
+
+        Args:
+            pred1: First OBB prediction dict
+            pred2: Second OBB prediction dict
+            threshold: Overlap threshold (default 0.5)
+
+        Returns:
+            True if predictions overlap significantly
+        """
+        # Get centers and sizes
+        cx1, cy1, w1, h1, _ = pred1["box"]
+        cx2, cy2, w2, h2, _ = pred2["box"]
+
+        # Center distance threshold proportional to box sizes
+        avg_size = np.sqrt(w1 * h1) + np.sqrt(w2 * h2)
+        distance = np.hypot(cx1 - cx2, cy1 - cy2)
+
+        return distance < threshold * avg_size
 
     def predict_shapes(self, image, image_path=None):
         """
@@ -489,6 +897,11 @@ class YOLO(Model):
             logger.warning("Could not inference model")
             logger.warning(e)
             return []
+
+        # Dispatch to sliding window if enabled
+        if self.sliding_window_enabled and self.task in ["det", "obb"]:
+            return self.predict_shapes_sliding_window(image)
+
         self.image_shape = image.shape
         if self.model_type == "u_rtdetr":
             blob = self.preprocess_rtdetr(image)

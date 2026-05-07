@@ -3264,17 +3264,16 @@ class Canvas(
             return
 
         if mods & QtCore.Qt.KeyboardModifier.ControlModifier:
-            # with Ctrl/Command key
-            # zoom
-            self.zoom_request.emit(delta.y(), ev.position().toPoint())
-        else:
-            # scroll
+            # with Ctrl/Command key - scroll
             self.scroll_request.emit(
                 delta.x(), QtCore.Qt.Orientation.Horizontal, 0
             )
             self.scroll_request.emit(
                 delta.y(), QtCore.Qt.Orientation.Vertical, 0
             )
+        else:
+            # without modifier - zoom
+            self.zoom_request.emit(delta.y(), ev.position().toPoint())
         ev.accept()
 
     def _scale_rectangle(self, shape, scale_up):

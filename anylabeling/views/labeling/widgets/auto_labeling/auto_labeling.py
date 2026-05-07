@@ -21,6 +21,7 @@ from anylabeling.services.auto_labeling.types import AutoLabelingMode
 from anylabeling.services.auto_labeling import (
     _AUTO_LABELING_IOU_MODELS,
     _AUTO_LABELING_CONF_MODELS,
+    _AUTO_LABELING_SLIDING_WINDOW_MODELS,
     _SKIP_DET_MODELS,
     _SKIP_PREDICTION_ON_NEW_MARKS_MODELS,
 )
@@ -163,6 +164,9 @@ class AutoLabelingWidget(QWidget):
             self.button_finish_object.setEnabled(enable)
             self.button_auto_decode.setEnabled(enable)
             self.button_cropping.setEnabled(enable)
+            self.button_sliding_window.setEnabled(enable)
+            self.edit_sliding_window_size.setEnabled(enable)
+            self.edit_sliding_window_overlap.setEnabled(enable)
             self.button_skip_detection.setEnabled(enable)
             self.upn_select_combobox.setEnabled(enable)
             self.gd_select_combobox.setEnabled(enable)
@@ -321,6 +325,28 @@ class AutoLabelingWidget(QWidget):
                 "Enable local cropping for rectangle prompts to improve accuracy "
                 "for small objects in high-resolution images"
             )
+        )
+
+        # --- Configuration for: button_sliding_window ---
+        self.button_sliding_window.setStyleSheet(get_normal_button_style())
+        self.button_sliding_window.clicked.connect(self.on_sliding_window_toggled)
+        self.button_sliding_window.setToolTip(
+            self.tr(
+                "Enable sliding window inference for large images. "
+                "Splits image into overlapping tiles for detection."
+            )
+        )
+        self.edit_sliding_window_size.valueChanged.connect(
+            self.on_sliding_window_size_changed
+        )
+        self.edit_sliding_window_size.setToolTip(
+            self.tr("Sliding window tile size in pixels (128-2048)")
+        )
+        self.edit_sliding_window_overlap.valueChanged.connect(
+            self.on_sliding_window_overlap_changed
+        )
+        self.edit_sliding_window_overlap.setToolTip(
+            self.tr("Overlap ratio between adjacent tiles (0.0-0.9)")
         )
 
         # --- Configuration for: toggle_preserve_existing_annotations ---
@@ -681,6 +707,15 @@ class AutoLabelingWidget(QWidget):
                 )
                 self.model_selection_button.setEnabled(False)
 
+                # Save last model config for session restore
+                try:
+                    self.parent.settings.setValue(
+                        "last_model_config", config_file
+                    )
+                    self.parent.settings.sync()
+                except Exception:
+                    pass
+
             return
 
         # Validate model status
@@ -1019,6 +1054,16 @@ class AutoLabelingWidget(QWidget):
             self.initial_preserve_annotations_state
         )
 
+        # Sync sliding window state to new model
+        if self.button_sliding_window.isChecked():
+            self.model_manager.set_sliding_window_mode(True)
+            self.model_manager.set_sliding_window_size(
+                self.edit_sliding_window_size.value()
+            )
+            self.model_manager.set_sliding_window_overlap(
+                self.edit_sliding_window_overlap.value()
+            )
+
         # Update specific mode in UI if specific model is loaded
         if model_config.get("type") == "upn":
             self.update_upn_mode_ui()
@@ -1092,6 +1137,15 @@ class AutoLabelingWidget(QWidget):
                     f"Warning: Widget '{widget_name}' not found in AutoLabelingWidget."
                 )
 
+        # Show sliding window controls for supported models
+        model_type = model_config.get("type", "")
+        if model_type in _AUTO_LABELING_SLIDING_WINDOW_MODELS:
+            self.button_sliding_window.show()
+            self.label_sliding_window_size.show()
+            self.edit_sliding_window_size.show()
+            self.label_sliding_window_overlap.show()
+            self.edit_sliding_window_overlap.show()
+
     def hide_labeling_widgets(self):
         """Hide labeling widgets by default"""
         widgets = [
@@ -1124,6 +1178,11 @@ class AutoLabelingWidget(QWidget):
             "remote_task_select_combobox",
             "button_auto_decode",
             "button_cropping",
+            "button_sliding_window",
+            "label_sliding_window_size",
+            "edit_sliding_window_size",
+            "label_sliding_window_overlap",
+            "edit_sliding_window_overlap",
             "button_skip_detection",
             "mask_fineness_slider",
             "mask_fineness_value_label",
@@ -1631,6 +1690,30 @@ class AutoLabelingWidget(QWidget):
             self.button_cropping.setStyleSheet(get_normal_button_style())
 
         self.cropping_mode_changed.emit(is_checked)
+
+    def on_sliding_window_toggled(self):
+        """Handle sliding window button toggle"""
+        is_checked = self.button_sliding_window.isChecked()
+        self.button_sliding_window.setText(
+            self.tr("SlideWin (On)") if is_checked else self.tr("SlideWin (Off)")
+        )
+
+        if is_checked:
+            self.button_sliding_window.setStyleSheet(
+                get_toggle_button_style(button_color="#87CEEB")
+            )
+        else:
+            self.button_sliding_window.setStyleSheet(get_normal_button_style())
+
+        self.model_manager.set_sliding_window_mode(is_checked)
+
+    def on_sliding_window_size_changed(self, value):
+        """Handle sliding window size change"""
+        self.model_manager.set_sliding_window_size(value)
+
+    def on_sliding_window_overlap_changed(self, value):
+        """Handle sliding window overlap change"""
+        self.model_manager.set_sliding_window_overlap(value)
 
     def on_button_add_rect_clicked(self):
         """Handle button_add_rect click"""

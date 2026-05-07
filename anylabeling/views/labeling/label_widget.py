@@ -1,3 +1,4 @@
+import copy
 import functools
 import html
 import json
@@ -35,6 +36,12 @@ from PyQt6.QtWidgets import (
 from anylabeling.services.auto_labeling.types import AutoLabelingMode
 from anylabeling.services.auto_labeling import _THUMBNAIL_RENDER_MODELS
 from anylabeling.views.training import UltralyticsDialog
+from anylabeling.views.labeling.widgets.batch_label_dialog import (
+    BatchCopyLabelsDialog,
+    BatchDeleteLabelsDialog,
+    BatchInferenceDialog,
+    BatchReplaceLabelsDialog,
+)
 
 from ...app_info import (
     __appname__,
@@ -1069,6 +1076,31 @@ class LabelingWidget(LabelDialog):
             icon="ultralytics",
         )
 
+        batch_replace_labels = action(
+            self.tr("Batch Replace Labels"),
+            self.batch_replace_labels,
+            icon="edit",
+            tip=self.tr("Batch replace label names in annotation files"),
+        )
+        batch_copy_labels = action(
+            self.tr("Batch Copy Labels"),
+            self.batch_copy_labels,
+            icon="edit",
+            tip=self.tr("Batch copy selected labels from first image to subsequent images"),
+        )
+        batch_delete_labels = action(
+            self.tr("Batch Delete Labels"),
+            self.batch_delete_labels,
+            icon="edit",
+            tip=self.tr("Batch delete specified labels from annotation files"),
+        )
+        batch_inference = action(
+            self.tr("Batch Inference"),
+            self.batch_inference,
+            icon="edit",
+            tip=self.tr("Run model inference on multiple images with class filtering"),
+        )
+
         zoom = QtWidgets.QWidgetAction(self)
         zoom.setDefaultWidget(self.zoom_widget)
         self.zoom_widget.setWhatsThis(
@@ -1976,6 +2008,11 @@ class LabelingWidget(LabelDialog):
                 shape_manager,
                 None,
                 shape_converter,
+                None,
+                batch_replace_labels,
+                batch_copy_labels,
+                batch_delete_labels,
+                batch_inference,
             ),
         )
         utils.add_actions(
@@ -2480,6 +2517,7 @@ class LabelingWidget(LabelDialog):
         self.set_text_editing(False)
 
         QtCore.QTimer.singleShot(100, self.restore_navigator_state)
+        QtCore.QTimer.singleShot(500, self.restore_last_session)
 
     def restore_navigator_state(self) -> None:
         try:
@@ -2519,6 +2557,28 @@ class LabelingWidget(LabelDialog):
 
         except Exception as e:
             print(f"Error restoring navigator state: {e}")
+
+    def restore_last_session(self) -> None:
+        """Restore last opened folder and model from previous session"""
+        try:
+            # Restore last open directory
+            last_open_dir = self.settings.value("last_open_dir", "")
+            if last_open_dir and osp.isdir(last_open_dir):
+                self.import_image_folder(last_open_dir)
+
+            # Restore last used model
+            last_model_config = self.settings.value("last_model_config", "")
+            if last_model_config and osp.isfile(last_model_config):
+                # Show auto labeling widget first
+                if not self.auto_labeling_widget.isVisible():
+                    self.auto_labeling_widget.show()
+                    self.actions.run_all_images.setEnabled(True)
+                # Load the model
+                self.auto_labeling_widget.model_manager.load_custom_model(
+                    last_model_config
+                )
+        except Exception as e:
+            print(f"Error restoring last session: {e}")
 
     def _navigator_close_event(self, event: QtGui.QCloseEvent) -> None:
         if hasattr(self, "actions") and hasattr(
@@ -6618,6 +6678,211 @@ class LabelingWidget(LabelDialog):
 
         except Exception as e:
             logger.error(f"Failed to load thumbnail image: {str(e)}")
+
+    def batch_replace_labels(self):
+        """Open batch replace labels dialog and execute replacement."""
+        folder = osp.dirname(self.filename) if self.filename else ""
+        prefix = ""
+        if self.image_list:
+            basename = osp.basename(self.image_list[0])
+            name_no_ext = osp.splitext(basename)[0]
+            if not all(c.isdigit() for c in name_no_ext):
+                prefix_end = 0
+                for j, c in enumerate(name_no_ext):
+                    if c.isdigit():
+                        prefix_end = j
+                        break
+                prefix = name_no_ext[:prefix_end]
+        dialog = BatchReplaceLabelsDialog(self, folder_path=folder, prefix=prefix)
+        if dialog.exec():
+            self._do_batch_file_op(
+                dialog.get_config(),
+                self.tr("Batch Replace Labels"),
+                self.tr("Replacing labels..."),
+            )
+
+    def batch_copy_labels(self):
+        """Open batch copy labels dialog and execute copying."""
+        folder = osp.dirname(self.filename) if self.filename else ""
+        prefix = ""
+        if self.image_list:
+            basename = osp.basename(self.image_list[0])
+            name_no_ext = osp.splitext(basename)[0]
+            if not all(c.isdigit() for c in name_no_ext):
+                prefix_end = 0
+                for j, c in enumerate(name_no_ext):
+                    if c.isdigit():
+                        prefix_end = j
+                        break
+                prefix = name_no_ext[:prefix_end]
+        dialog = BatchCopyLabelsDialog(self, folder_path=folder, prefix=prefix)
+        if dialog.exec():
+            self._do_batch_file_op(
+                dialog.get_config(),
+                self.tr("Batch Copy Labels"),
+                self.tr("Copying labels..."),
+            )
+
+    def batch_delete_labels(self):
+        """Open batch delete labels dialog and execute deletion."""
+        folder = osp.dirname(self.filename) if self.filename else ""
+        dialog = BatchDeleteLabelsDialog(self, folder_path=folder)
+        if dialog.exec():
+            self._do_batch_file_op(
+                dialog.get_config(),
+                self.tr("Batch Delete Labels"),
+                self.tr("Deleting labels..."),
+            )
+
+    def batch_inference(self):
+        """Open batch inference dialog and execute inference."""
+        folder = osp.dirname(self.filename) if self.filename else ""
+        dialog = BatchInferenceDialog(self, folder_path=folder)
+        if dialog.exec():
+            config = dialog.get_config()
+            self._execute_batch_inference(config)
+
+    def _do_batch_file_op(self, config, title, progress_msg):
+        """Generic batch file operation handler."""
+        folder = config["folder_path"]
+        target_files = self._collect_batch_target_files(config, folder)
+        if not target_files:
+            from anylabeling.views.labeling.widgets.popup import Popup
+            popup = Popup(
+                self.tr("No matching files found!"), self,
+                icon=new_icon_path("warning", "svg"),
+            )
+            popup.show_popup(self, position="center")
+            return
+
+        progress = QProgressDialog(
+            progress_msg, self.tr("Cancel"), 0, len(target_files), self,
+        )
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setWindowTitle(title)
+        progress.setMinimumWidth(400)
+        progress.show()
+        QApplication.processEvents()
+
+        success = 0
+        fail = 0
+        for idx, filepath in enumerate(target_files):
+            if progress.wasCanceled():
+                break
+            try:
+                config["_filepath"] = filepath
+                config["_idx"] = idx
+                if self._apply_batch_op(config):
+                    success += 1
+                else:
+                    fail += 1
+            except Exception as e:
+                logger.error(f"Failed to process {filepath}: {e}")
+                fail += 1
+            progress.setValue(idx + 1)
+        progress.close()
+
+        from anylabeling.views.labeling.widgets.popup import Popup
+        popup = Popup(
+            self.tr(f"Done! {success} files processed. Failed: {fail}"),
+            self, icon=new_icon_path("copy-green", "svg"),
+        )
+        popup.show_popup(self, position="center")
+
+    def _collect_batch_target_files(self, config, folder):
+        """Collect target files based on config."""
+        target_files = []
+        suffix = config.get("suffix", ".json")
+        if config.get("use_all_files", True):
+            target_files = sorted([
+                os.path.join(folder, f)
+                for f in os.listdir(folder)
+                if f.endswith(suffix or ".json")
+            ])
+        else:
+            prefix = config.get("prefix", "")
+            if prefix:
+                for i in range(config.get("start_num", 1), config.get("end_num", 999) + 1):
+                    filepath = os.path.join(folder, f"{prefix}{i:05d}{suffix}")
+                    if os.path.exists(filepath):
+                        target_files.append(filepath)
+        return target_files
+
+    def _apply_batch_op(self, config):
+        """Apply a batch operation to a single file. Returns True on success."""
+        import json
+        filepath = config["_filepath"]
+        with open(filepath, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        modified = False
+        op_type = config.get("_op_type", "replace")
+        if op_type == "replace":
+            label_mapping = config.get("label_mapping", {})
+            for shape in data.get("shapes", []):
+                if shape.get("label", "") in label_mapping:
+                    shape["label"] = label_mapping[shape["label"]]
+                    modified = True
+        elif op_type == "delete":
+            target_labels = set(config.get("target_labels", []))
+            data["shapes"] = [
+                s for s in data.get("shapes", [])
+                if s.get("label", "") not in target_labels
+            ]
+            modified = True
+        elif op_type == "copy":
+            templates = config.get("selected_shapes", [])
+            skip_existing = config.get("skip_existing", False)
+            if skip_existing and data.get("shapes"):
+                continue_flag = True
+            else:
+                continue_flag = False
+            if not continue_flag and templates:
+                data["shapes"].extend(copy.deepcopy(templates))
+                modified = True
+
+        if modified:
+            with open(filepath, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+        return True
+
+    def _execute_batch_inference(self, config):
+        """Execute batch model inference."""
+        folder = config["folder_path"]
+        target_files = self._collect_batch_target_files(config, folder)
+        if not target_files:
+            return
+        target_labels = config.get("target_labels", [])
+        class_ids = config.get("class_ids", [])
+        progress = QProgressDialog(
+            self.tr("Running inference..."), self.tr("Cancel"),
+            0, len(target_files), self,
+        )
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setWindowTitle(self.tr("Batch Inference"))
+        progress.setMinimumWidth(400)
+        progress.show()
+        QApplication.processEvents()
+
+        success = 0
+        for idx, filepath in enumerate(target_files):
+            if progress.wasCanceled():
+                break
+            try:
+                self.load_file(filepath)
+                QApplication.processEvents()
+                if self.auto_labeling_widget:
+                    self.auto_labeling_widget.model_manager.set_auto_labeling_filter_classes(target_labels)
+                    self.auto_labeling_widget.model_manager.predict_shapes_threading(
+                        self.image, filepath
+                    )
+                    time.sleep(2)
+                self.save_file(filepath)
+                success += 1
+            except Exception as e:
+                logger.error(f"Inference failed for {filepath}: {e}")
+            progress.setValue(idx + 1)
+        progress.close()
 
     def toggle_description_visibility(self, checked):
         self.description_dock.setVisible(checked)

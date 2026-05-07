@@ -26,6 +26,7 @@ from anylabeling.services.auto_labeling import (
     _AUTO_LABELING_IOU_MODELS,
     _AUTO_LABELING_MASK_FINENESS_MODELS,
     _AUTO_LABELING_CROPPING_MODE_MODELS,
+    _AUTO_LABELING_SLIDING_WINDOW_MODELS,
     _AUTO_LABELING_PRESERVE_EXISTING_ANNOTATIONS_STATE_MODELS,
     _AUTO_LABELING_PROMPT_MODELS,
     _ON_NEXT_FILES_CHANGED_MODELS,
@@ -2481,3 +2482,33 @@ class ModelManager(QObject):
         ):
             return
         self.loaded_model_config["model"].set_cropping_mode(enabled)
+
+    def set_sliding_window_mode(self, enabled: bool):
+        """Set sliding window inference mode for large image detection"""
+        if (
+            self.loaded_model_config is None
+            or self.loaded_model_config["type"]
+            not in _AUTO_LABELING_SLIDING_WINDOW_MODELS
+        ):
+            return
+        self.loaded_model_config["model"].set_sliding_window_mode(enabled)
+
+    def set_sliding_window_size(self, size: int):
+        """Set sliding window size (width and height of each tile)"""
+        if (
+            self.loaded_model_config is None
+            or self.loaded_model_config["type"]
+            not in _AUTO_LABELING_SLIDING_WINDOW_MODELS
+        ):
+            return
+        self.loaded_model_config["model"].set_sliding_window_size(size)
+
+    def set_sliding_window_overlap(self, overlap: float):
+        """Set sliding window overlap ratio (0.0-1.0)"""
+        if (
+            self.loaded_model_config is None
+            or self.loaded_model_config["type"]
+            not in _AUTO_LABELING_SLIDING_WINDOW_MODELS
+        ):
+            return
+        self.loaded_model_config["model"].set_sliding_window_overlap(overlap)
