@@ -77,7 +77,7 @@ class YOLOv8SegmentAnything2(YOLO):
         self.model_type = self.config["type"]
         self.classes = self.config["classes"]
         self.anchors = self.config.get("anchors", None)
-        self.agnostic = self.config.get("agnostic", False)
+        self.agnostic = self.config.get("agnostic", True)
         self.show_boxes = self.config.get("show_boxes", False)
         self.strategy = self.config.get("strategy", "largest")
         self.iou_thres = self.config.get("iou_threshold", 0.45)

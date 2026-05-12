@@ -10,6 +10,20 @@ os.environ["OMP_NUM_THREADS"] = "1"
 # Suppress ICC profile warnings
 os.environ["QT_LOGGING_RULES"] = "*.debug=false;qt.gui.icc=false"
 
+# Use CUDA 12.1 for ONNX Runtime GPU support without modifying system-wide PATH.
+# Priority: CUDA_PATH_V12_1 env var > default CUDA 12.1 install path.
+_cuda_v12_path = os.getenv("CUDA_PATH_V12_1", "")
+if not _cuda_v12_path:
+    _default_cuda_v12 = "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.1"
+    if os.path.isdir(_default_cuda_v12):
+        _cuda_v12_path = _default_cuda_v12
+
+if _cuda_v12_path:
+    _cuda_bin = os.path.join(_cuda_v12_path, "bin")
+    _current_path = os.environ.get("PATH", "")
+    if _cuda_bin not in _current_path:
+        os.environ["PATH"] = _cuda_bin + os.pathsep + _current_path
+
 import argparse
 import codecs
 import logging

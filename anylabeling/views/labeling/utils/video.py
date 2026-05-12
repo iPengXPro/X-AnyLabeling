@@ -96,7 +96,7 @@ class FrameExtractionDialog(QDialog):
         self.prefix_edit.setText(self.default_prefix if self.default_prefix else get_timestr())
         prefix_layout.addWidget(prefix_label)
         prefix_layout.addWidget(self.prefix_edit)
-        prefix_layout.setAlignment(Qt.AlignVCenter)
+        prefix_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
 
         # Sequence length input
         seq_layout = QHBoxLayout()
@@ -428,7 +428,7 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
             saved_crop_config = config.get("video_crop", {})
 
             dialog = FrameExtractionDialog(self, total_frames, fps, video_width, video_height, saved_crop_config, default_prefix)
-            if not dialog.exec_():
+            if not dialog.exec():
                 logger.info(
                     "Frame extraction cancelled by user in settings dialog."
                 )
@@ -467,7 +467,7 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                     0,
                     self,  # Range (0,0) makes it indeterminate
                 )
-                progress_dialog.setWindowModality(Qt.WindowModal)
+                progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
                 progress_dialog.setWindowTitle(self.tr("Progress"))
                 progress_dialog.setMinimumWidth(400)
                 progress_dialog.setMinimumHeight(150)
@@ -651,7 +651,7 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                     estimated_frames,
                     self,
                 )
-                progress_dialog.setWindowModality(Qt.WindowModal)
+                progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
                 progress_dialog.setWindowTitle(self.tr("Progress"))
                 progress_dialog.setMinimumWidth(400)
                 progress_dialog.setMinimumHeight(150)
@@ -816,11 +816,11 @@ def open_video_file(self):
         response.setInformativeText(
             self.tr(f"Directory '{osp.basename(out_dir)}' already exists. Overwrite?")
         )
-        response.setStandardButtons(QMessageBox.Cancel | QMessageBox.Ok)
-        response.setDefaultButton(QMessageBox.Ok)
+        response.setStandardButtons(QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Ok)
+        response.setDefaultButton(QMessageBox.StandardButton.Ok)
         response.setStyleSheet(get_msg_box_style())
 
-        if response.exec_() != QMessageBox.Ok:
+        if response.exec() != QMessageBox.StandardButton.Ok:
             return
         try:
             shutil.rmtree(out_dir)
@@ -850,7 +850,7 @@ def open_video_file(self):
     config = get_config()
     saved_crop_config = config.get("video_crop", {})
     dialog = FrameExtractionDialog(self, total_frames, fps, video_width, video_height, saved_crop_config)
-    if not dialog.exec_():
+    if not dialog.exec():
         return
     new_crop_config = dialog.get_crop_config()
     config["video_crop"] = new_crop_config

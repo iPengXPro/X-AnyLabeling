@@ -108,7 +108,7 @@ class YOLO(Model):
         self.classes = self.config.get("classes", [])
         self.stride = self.config.get("stride", 32)
         self.anchors = self.config.get("anchors", None)
-        self.agnostic = self.config.get("agnostic", False)
+        self.agnostic = self.config.get("agnostic", True)
         self.show_boxes = self.config.get("show_boxes", False)
         self.epsilon_factor = self.config.get("epsilon_factor", 0.005)
         self.iou_thres = self.config.get("iou_threshold", 0.45)

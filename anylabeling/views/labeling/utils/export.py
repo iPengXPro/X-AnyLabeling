@@ -148,7 +148,7 @@ def export_yolo_annotation(self, mode):
 
     path_edit = QtWidgets.QLineEdit()
     path_edit.setText(
-        osp.realpath(osp.join(osp.dirname(self.filename), "..", "labels"))
+        osp.realpath(osp.join(osp.dirname(self.filename), "..", "dataExport"))
     )
     path_edit.setPlaceholderText(self.tr("Select Export Directory"))
 
@@ -247,6 +247,9 @@ def export_yolo_annotation(self, mode):
 
     image_list = self.image_list if self.image_list else [self.filename]
 
+    label_dst_dir = osp.join(save_path, "labels")
+    os.makedirs(label_dst_dir, exist_ok=True)
+
     progress_dialog = QProgressDialog(
         self.tr("Exporting..."), self.tr("Cancel"), 0, len(image_list), self
     )
@@ -268,7 +271,7 @@ def export_yolo_annotation(self, mode):
                 src_file = osp.join(self.output_dir, label_file_name)
             else:
                 src_file = osp.join(osp.dirname(image_file), label_file_name)
-            dst_file = osp.join(save_path, dst_file_name)
+            dst_file = osp.join(label_dst_dir, dst_file_name)
 
             is_empty_file = converter.custom_to_yolo(
                 src_file, dst_file, mode, skip_empty_files
