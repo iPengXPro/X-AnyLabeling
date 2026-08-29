@@ -1,4 +1,8 @@
 {
+    "python.defaultInterpreterPath": "D:\\PYTHON\\Anaconda3\\envs\\xa-qt6\\python.exe",
+    "isort.interpreter": [
+        "D:\\PYTHON\\Anaconda3\\envs\\xa-qt6\\python.exe"
+    ],
     "[python]": {
         "editor.defaultFormatter": "ms-python.black-formatter"
     },

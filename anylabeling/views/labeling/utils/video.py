@@ -6,6 +6,7 @@ import tempfile
 import time
 import subprocess
 import datetime
+import sys
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -40,6 +41,38 @@ from anylabeling.config import get_config, save_config
 def get_timestr():
     tmstr = datetime.datetime.now().strftime("%Y%m%d%H%M%S-")
     return tmstr
+
+
+def find_ffmpeg_executable():
+    """Find ffmpeg in PATH and common Python/Conda locations."""
+    ffmpeg_path = shutil.which("ffmpeg")
+    if ffmpeg_path:
+        return ffmpeg_path
+
+    candidates = []
+    env_prefixes = [
+        os.environ.get("CONDA_PREFIX"),
+        os.environ.get("VIRTUAL_ENV"),
+        sys.prefix,
+        sys.base_prefix,
+        r"D:\PYTHON\Anaconda3",
+    ]
+    for prefix in env_prefixes:
+        if not prefix:
+            continue
+        candidates.extend(
+            [
+                osp.join(prefix, "Library", "bin", "ffmpeg.exe"),
+                osp.join(prefix, "Scripts", "ffmpeg.exe"),
+                osp.join(prefix, "bin", "ffmpeg.exe"),
+            ]
+        )
+
+    for candidate in candidates:
+        if candidate and osp.isfile(candidate):
+            return candidate
+
+    return None
 
 class FrameExtractionDialog(QDialog):
     def __init__(self, parent=None, total_frames=0, fps=0, video_width=0, video_height=0, saved_crop_config=None, default_prefix=None):
@@ -448,12 +481,11 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
         os.makedirs(out_dir, exist_ok=True)
 
         # --- Check for ffmpeg ---
-        ffmpeg_path = shutil.which("ffmpeg")
+        ffmpeg_path = find_ffmpeg_executable()
 
         # Inner try: Handle the actual extraction (ffmpeg or OpenCV)
         try:
-            if ffmpeg_path and crop_box is None:
-                # Use ffmpeg when no crop is needed (ffmpeg crop filter is complex)
+            if ffmpeg_path:
                 logger.info(f"Detected ffmpeg for extraction: {ffmpeg_path}")
                 # --- FFMPEG Path ---
                 # VideoCapture is no longer needed once ffmpeg takes over
@@ -484,13 +516,34 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                 output_fps = (
                     fps / interval if interval > 0 else fps
                 )  # Avoid division by zero
+                vf_filters = [f"fps={output_fps}"]
+                if crop_box:
+                    crop_x1, crop_y1, crop_x2, crop_y2 = crop_box
+                    crop_x1 = max(0, min(crop_x1, video_width))
+                    crop_y1 = max(0, min(crop_y1, video_height))
+                    crop_x2 = max(0, min(crop_x2, video_width))
+                    crop_y2 = max(0, min(crop_y2, video_height))
+                    crop_width = crop_x2 - crop_x1
+                    crop_height = crop_y2 - crop_y1
+                    if crop_width > 0 and crop_height > 0:
+                        vf_filters.append(
+                            f"crop={crop_width}:{crop_height}:{crop_x1}:{crop_y1}"
+                        )
+                        logger.info(
+                            f"Applied ffmpeg crop region: ({crop_x1},{crop_y1}) -> ({crop_x2},{crop_y2})"
+                        )
+                    else:
+                        logger.warning(
+                            f"Invalid crop region for ffmpeg extraction: {crop_box}. Skipping crop."
+                        )
 
                 cmd = [
                     ffmpeg_path,
+                    "-y",
                     "-i",
                     video_source_path,
                     "-vf",
-                    f"fps={output_fps}",
+                    ",".join(vf_filters),
                     "-qscale:v",
                     "2",  # High quality JPEG
                     "-start_number",
@@ -500,14 +553,26 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                 logger.info(f"Running ffmpeg command: {' '.join(cmd)}")
 
                 ffmpeg_failed = False
+                ffmpeg_log_path = None
                 try:
-                    # Using Popen for potential cancellation, though complex
+                    ffmpeg_log = tempfile.NamedTemporaryFile(
+                        mode="w+",
+                        suffix=".log",
+                        prefix="xanylabeling_ffmpeg_",
+                        encoding="utf-8",
+                        errors="replace",
+                        delete=False,
+                    )
+                    ffmpeg_log_path = ffmpeg_log.name
+                    # Write ffmpeg output to a file instead of PIPE. Some HEVC
+                    # files emit enough decoder warnings to fill PIPE and block.
                     process = subprocess.Popen(
                         cmd,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
+                        stdout=ffmpeg_log,
+                        stderr=subprocess.STDOUT,
                         text=True,
                         encoding="utf-8",
+                        errors="replace",
                     )
                     while process.poll() is None:  # While process is running
                         QApplication.processEvents()  # Keep UI responsive
@@ -531,6 +596,7 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                             )
                             break
 
+                    ffmpeg_log.close()
                     if not ffmpeg_failed:
                         progress_dialog.setLabelText(
                             self.tr("Verifying extracted frames...")
@@ -538,15 +604,23 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                         QApplication.processEvents()
                         time.sleep(0.5)
 
-                        stdout, stderr = (
-                            process.communicate()
-                        )  # Get final output
                         if process.returncode != 0:
+                            ffmpeg_log_text = ""
+                            if ffmpeg_log_path and osp.exists(ffmpeg_log_path):
+                                try:
+                                    with open(
+                                        ffmpeg_log_path,
+                                        "r",
+                                        encoding="utf-8",
+                                        errors="replace",
+                                    ) as log_file:
+                                        ffmpeg_log_text = log_file.read()[-4000:]
+                                except OSError as log_e:
+                                    ffmpeg_log_text = f"Could not read ffmpeg log: {log_e}"
                             logger.error(
                                 f"ffmpeg failed with exit code {process.returncode}"
                             )
-                            logger.error(f"ffmpeg stderr: {stderr}")
-                            logger.error(f"ffmpeg stdout: {stdout}")
+                            logger.error(f"ffmpeg output: {ffmpeg_log_text}")
                             progress_dialog.setLabelText(
                                 self.tr("ffmpeg failed. Check logs.")
                             )
@@ -564,18 +638,32 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                             logger.info(
                                 "ffmpeg command completed successfully."
                             )
-                            try:
-                                saved_frame_count = len(
-                                    [
-                                        name
-                                        for name in os.listdir(out_dir)
-                                        if name.startswith(prefix)
-                                        and name.endswith(".jpg")
-                                    ]
+                            saved_frame_count = len(
+                                [
+                                    name
+                                    for name in os.listdir(out_dir)
+                                    if name.startswith(prefix)
+                                    and name.endswith(".jpg")
+                                ]
+                            )
+                            logger.info(
+                                f"ffmpeg extracted approximately {saved_frame_count} frames to {out_dir}"
+                            )
+                            if saved_frame_count <= 0:
+                                progress_dialog.setLabelText(
+                                    self.tr("ffmpeg extracted 0 frames. Check logs.")
                                 )
-                                logger.info(
-                                    f"ffmpeg extracted approximately {saved_frame_count} frames to {out_dir}"
+                                QApplication.processEvents()
+                                time.sleep(0.3)
+                                progress_dialog.close()
+                                popup = Popup(
+                                    self.tr("ffmpeg extracted 0 frames. Check logs."),
+                                    self,
+                                    icon=new_icon_path("warning", "svg"),
                                 )
+                                popup.show_popup(self, position="center")
+                                ffmpeg_failed = True
+                            else:
                                 progress_dialog.setLabelText(
                                     self.tr(
                                         f"Completed! Extracted {saved_frame_count} frames."
@@ -583,18 +671,16 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                                 )
                                 QApplication.processEvents()
                                 time.sleep(0.3)
-                            except Exception as count_e:
-                                logger.warning(
-                                    f"Could not count extracted frames: {count_e}"
-                                )
-                                progress_dialog.setLabelText(
-                                    self.tr("Completed!")
-                                )
-                                QApplication.processEvents()
-                                time.sleep(0.3)
 
                     if progress_dialog.isVisible():
                         progress_dialog.close()
+                    if not ffmpeg_failed and ffmpeg_log_path and osp.exists(ffmpeg_log_path):
+                        try:
+                            os.remove(ffmpeg_log_path)
+                        except OSError as log_e:
+                            logger.warning(
+                                f"Could not remove ffmpeg log file {ffmpeg_log_path}: {log_e}"
+                            )
 
                 except FileNotFoundError:
                     logger.error(
@@ -627,9 +713,9 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                     return None  # Indicate failure if ffmpeg path failed
 
             else:
-                # Use OpenCV when crop is needed or ffmpeg is not available
+                # Use OpenCV only when ffmpeg is not available.
                 if crop_box:
-                    logger.info(f"Crop enabled: {crop_box}. Using OpenCV for extraction with crop.")
+                    logger.info(f"ffmpeg not found. Crop enabled: {crop_box}. Using OpenCV for extraction with crop.")
                 else:
                     logger.info("ffmpeg not found. Using OpenCV for extraction.")
 
@@ -736,6 +822,14 @@ def extract_frames_from_video(self, input_file, out_dir, default_prefix=None,
                     logger.info(
                         f"OpenCV extraction finished. Saved frames: {saved_frame_count}"
                     )
+                    if saved_frame_count <= 0:
+                        popup = Popup(
+                            self.tr("OpenCV extracted 0 frames. Please install ffmpeg or check the video codec."),
+                            self,
+                            icon=new_icon_path("warning", "svg"),
+                        )
+                        popup.show_popup(self, position="center")
+                        return None
 
             # --- Common success return (after ffmpeg or OpenCV) ---
             return out_dir

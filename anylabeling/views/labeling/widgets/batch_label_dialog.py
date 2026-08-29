@@ -229,6 +229,7 @@ class BatchReplaceLabelsDialog(QDialog):
         folder = self.folder_edit.text().strip()
         use_all = self.all_files_check.isChecked()
         return {
+            "_op_type": "replace",
             "folder_path": folder,
             "use_all_files": use_all,
             "start_num": self.start_spin.value(),
@@ -643,6 +644,7 @@ class BatchCopyLabelsDialog(QDialog):
                         break
 
         return {
+            "_op_type": "copy",
             "folder_path": folder,
             "use_all_files": use_all,
             "start_num": self.start_spin.value(),
@@ -938,6 +940,7 @@ class BatchDeleteLabelsDialog(QDialog):
                     for i in range(self.label_list.count())
                     if self.label_list.item(i).checkState() == Qt.CheckState.Checked]
         return {
+            "_op_type": "delete",
             "folder_path": folder,
             "use_all_files": use_all,
             "start_num": self.start_spin.value(),

@@ -15,6 +15,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt, pyqtSlot
 from PyQt6.QtGui import QFontMetrics
 from PyQt6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -25,6 +26,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPlainTextEdit,
+    QProgressDialog,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -6769,6 +6771,9 @@ class LabelingWidget(LabelDialog):
         for idx, filepath in enumerate(target_files):
             if progress.wasCanceled():
                 break
+            if config.get("_op_type") == "copy" and config.get("skip_first") and idx == 0:
+                progress.setValue(idx + 1)
+                continue
             try:
                 config["_filepath"] = filepath
                 config["_idx"] = idx
@@ -6833,11 +6838,12 @@ class LabelingWidget(LabelDialog):
         elif op_type == "copy":
             templates = config.get("selected_shapes", [])
             skip_existing = config.get("skip_existing", False)
-            if skip_existing and data.get("shapes"):
-                continue_flag = True
-            else:
-                continue_flag = False
-            if not continue_flag and templates:
+            target_label = config.get("target_label", "")
+            has_target_label = any(
+                shape.get("label") == target_label
+                for shape in data.get("shapes", [])
+            )
+            if templates and not (skip_existing and has_target_label):
                 data["shapes"].extend(copy.deepcopy(templates))
                 modified = True
 

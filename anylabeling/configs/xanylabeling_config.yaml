@@ -3,6 +3,12 @@ theme: auto  # auto, light, dark
 model_hub: github  # github, modelscope
 device: null  # CPU, GPU
 auto_save: true
+video_crop:
+  enable: false
+  x1: 0
+  y1: 0
+  x2: 0
+  y2: 0
 display_label_popup: true
 store_data: false
 keep_prev: false
