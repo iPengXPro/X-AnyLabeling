@@ -19,7 +19,7 @@ The X-AnyLabeling client supports the official PaddleOCR API by default, so you 
 
 The following official API model options are currently supported in the parsing-model drop-down list:
 
-- `PaddleOCR-VL-1.5 (API)`
+- `PaddleOCR-VL-1.6 (API)`
 - `PaddleOCR-VL (API)`
 
 <video src="https://github.com/user-attachments/assets/f570dbda-20a4-4e8c-8d97-4c42083be98a" width="100%" controls>
@@ -41,7 +41,7 @@ By default, `${workspace}` is the user's home directory, `~`. If X-AnyLabeling i
 
 ### Local Deployment (Optional)
 
-If you want to run PaddleOCR locally or in a private environment, you can deploy an inference service with [X-AnyLabeling-Server](https://github.com/CVHub520/X-AnyLabeling-Server). For the setup process, see this [example](../../examples/optical_character_recognition/multi_task/README.md), install the required dependencies, and start the service.
+To run PaddleOCR locally or in a private environment, deploy an inference service with [X-AnyLabeling-Server](https://github.com/CVHub520/X-AnyLabeling-Server). See the [multi-task OCR example](../../examples/optical_character_recognition/multi_task/README.md) for dependency installation and startup instructions.
 
 Make sure X-AnyLabeling-Server has been updated to the latest version, and check that the `ppocr_layoutstructv3_vl_1_5` model configuration is available. If you want to implement and integrate your own PaddleOCR inference pipeline, declare the following capability flag in the model configuration. The client uses this flag to determine whether the model can be used in the PaddleOCR panel:
 
@@ -52,13 +52,13 @@ capabilities:
 ...
 ```
 
-After the service starts, reopen the PaddleOCR annotation panel. The `Parsing Model` drop-down list at the top right displays the currently available models. When you select a model other than the official `(API)` entries, parsing requests are sent to the deployed inference service automatically.
+After the service starts, reopen the PaddleOCR annotation panel. The `Parsing Model` drop-down list at the top right displays the available models. Selecting a model without the `(API)` suffix sends parsing requests to the deployed inference service.
 
 ## User Guide
 
 You can open PaddleOCR in either of the following ways: click the `PaddleOCR` icon in the left toolbar, or use the `Ctrl+4` shortcut.
 
-After the panel opens, click `+ New Parsing` at the top of the left panel to import a file. The imported file is copied to the local PaddleOCR workspace and added to the parsing queue automatically.
+After the panel opens, click `+ New Parsing` at the top of the left panel to select files. Confirm `Start Parsing` to import them; confirmed files are copied to the local PaddleOCR workspace and added to the parsing queue.
 
 The X-AnyLabeling PaddleOCR panel currently supports the following file types:
 
@@ -104,7 +104,7 @@ The PaddleOCR panel consists of three main areas:
 
 | Location | Button/Component | Function |
 | :--- | :--- | :--- |
-| Top left | `+ New Parsing` | Import an image or PDF and start parsing automatically |
+| Top left | `+ New Parsing` | Select images or PDFs, then confirm to import and start parsing |
 | Left navigation | `Recent` | Show recently imported and parsed files |
 | Left navigation | `Favorites` | Show favorited files only |
 | Left navigation | Search button | Expand the filename search box |
@@ -199,7 +199,7 @@ Each imported file has a corresponding JSON file. The core structure is as follo
         "width": 1240,
         "height": 1754,
         "model_settings": {
-          "pipeline_model": "PaddleOCR-VL-1.5",
+          "pipeline_model": "PaddleOCR-VL-1.6",
           "api_mode": "async_jobs"
         },
         "parsing_res_list": [
@@ -249,7 +249,7 @@ Each imported file has a corresponding JSON file. The core structure is as follo
     "error_message": "",
     "edited_blocks": [],
     "block_image_paths": {},
-    "pipeline_model": "PaddleOCR-VL-1.5",
+    "pipeline_model": "PaddleOCR-VL-1.6",
     "api_mode": "async_jobs",
     "api_job_id": "39373553546153984"
   }

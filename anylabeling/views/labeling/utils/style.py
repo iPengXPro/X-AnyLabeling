@@ -79,6 +79,7 @@ def get_progress_dialog_style(color=None, height=None):
             height: 36px;
             padding: 0 16px;
             margin-top: 16px;
+            margin-bottom: 10px;
         }}
         QPushButton:hover {{
             background-color: {t["surface_hover"]};
@@ -225,6 +226,46 @@ def get_settings_button_style():
     """
 
 
+def get_toolbar_scroll_area_style():
+    t = get_theme()
+    return f"""
+        QScrollArea {{
+            border: none;
+            background-color: transparent;
+        }}
+        QScrollBar:vertical {{
+            background-color: transparent;
+            width: 6px;
+            margin: 2px 0;
+        }}
+        QScrollBar::handle:vertical {{
+            background-color: {t["scrollbar"]};
+            border-radius: 3px;
+            min-height: 20px;
+        }}
+        QScrollBar::handle:vertical:hover {{
+            background-color: {t["scrollbar_hover"]};
+        }}
+        QScrollBar::add-line:vertical,
+        QScrollBar::sub-line:vertical {{
+            height: 0;
+            width: 0;
+            border: none;
+            background-color: transparent;
+        }}
+        QScrollBar::up-arrow:vertical,
+        QScrollBar::down-arrow:vertical {{
+            width: 0;
+            height: 0;
+            image: none;
+        }}
+        QScrollBar::add-page:vertical,
+        QScrollBar::sub-page:vertical {{
+            background-color: transparent;
+        }}
+    """
+
+
 def get_settings_combo_style() -> str:
     down_arrow = new_icon_path("caret-down", "svg")
     if get_mode() == "dark":
@@ -292,6 +333,46 @@ def get_settings_combo_style() -> str:
             background-color: {_rgb(left_selected)};
             color: {_rgb(title_text)};
         }}
+    """
+
+
+def get_model_selection_scroll_area_style():
+    return """
+        QScrollArea#model_selection_scroll_area {
+            background: transparent;
+            border: none;
+        }
+        QScrollArea#model_selection_scroll_area QScrollBar:horizontal {
+            background: transparent;
+            height: 16px;
+            margin: 2px 12px 2px 12px;
+            border: none;
+        }
+        QScrollArea#model_selection_scroll_area QScrollBar::handle:horizontal {
+            background: rgb(206, 213, 230);
+            min-width: 34px;
+            border-radius: 4px;
+        }
+        QScrollArea#model_selection_scroll_area QScrollBar::add-line:horizontal {
+            background: transparent;
+            border: none;
+            subcontrol-origin: margin;
+            subcontrol-position: right;
+            width: 12px;
+            image: url(:/images/images/caret-right.svg);
+        }
+        QScrollArea#model_selection_scroll_area QScrollBar::sub-line:horizontal {
+            background: transparent;
+            border: none;
+            subcontrol-origin: margin;
+            subcontrol-position: left;
+            width: 12px;
+            image: url(:/images/images/caret-left.svg);
+        }
+        QScrollArea#model_selection_scroll_area QScrollBar::add-page:horizontal,
+        QScrollArea#model_selection_scroll_area QScrollBar::sub-page:horizontal {
+            background: transparent;
+        }
     """
 
 
@@ -439,8 +520,8 @@ def get_dock_style() -> str:
             padding: 2px 0;
         }}
         QListWidget::item:selected {{
-            background-color: {t["selection"]};
-            color: {t["selection_text"]};
+            background-color: {t["surface_hover"]};
+            color: {t["text"]};
         }}
         QListWidget::item:hover:!selected {{
             background-color: {t["surface_hover"]};

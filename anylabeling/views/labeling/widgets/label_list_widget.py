@@ -3,13 +3,28 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import QStyle
 
+from ..utils.theme import get_mode, get_theme
+
+LOCKED_ROLE = Qt.ItemDataRole.UserRole.value + 1
+
 
 # https://stackoverflow.com/a/2039745/4158863
 class HTMLDelegate(QtWidgets.QStyledItemDelegate):
     def __init__(self, parent=None):
         self.parent = parent
+        self._lock_icon = QtGui.QIcon(":/images/images/lock.svg")
+        self._selected_check_icon = QtGui.QIcon(
+            ":/images/images/checkmark-white.svg"
+        )
+        self._lock_pixmaps = {}
         super(HTMLDelegate, self).__init__()
-        self.doc = QtGui.QTextDocument(self)
+
+    def _document_for_index(self, index, font):
+        doc = QtGui.QTextDocument(self)
+        doc.setDefaultFont(font)
+        if index is not None and index.isValid():
+            doc.setHtml(index.data(Qt.ItemDataRole.DisplayRole) or "")
+        return doc
 
     def paint(self, painter, option, index):
         painter.save()
@@ -17,7 +32,32 @@ class HTMLDelegate(QtWidgets.QStyledItemDelegate):
         options = QtWidgets.QStyleOptionViewItem(option)
 
         self.initStyleOption(options, index)
-        self.doc.setHtml(options.text)
+        selected = bool(options.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(options.state & QStyle.StateFlag.State_MouseOver)
+        item_hover = hovered and not selected
+        t = get_theme()
+        if selected:
+            options.state &= ~QStyle.StateFlag.State_Selected
+            options.state &= ~QStyle.StateFlag.State_MouseOver
+            options.state &= ~QStyle.StateFlag.State_HasFocus
+            options.palette.setColor(
+                QPalette.ColorRole.Text,
+                QtGui.QColor(t["text"]),
+            )
+        elif item_hover:
+            options.backgroundBrush = QtGui.QBrush(
+                QtGui.QColor(t["surface_hover"])
+            )
+            options.state &= ~QStyle.StateFlag.State_Selected
+            options.state &= ~QStyle.StateFlag.State_MouseOver
+            options.state &= ~QStyle.StateFlag.State_HasFocus
+            options.palette.setColor(
+                QPalette.ColorRole.Text,
+                QtGui.QColor(t["text"]),
+            )
+        painter.fillRect(options.rect, options.backgroundBrush)
+        options.backgroundBrush = QtGui.QBrush()
+        doc = self._document_for_index(index, options.font)
         options.text = ""
 
         style = (
@@ -28,16 +68,28 @@ class HTMLDelegate(QtWidgets.QStyledItemDelegate):
         style.drawControl(
             QStyle.ControlElement.CE_ItemViewItem, options, painter
         )
+        if selected:
+            indicator_rect = style.subElementRect(
+                QStyle.SubElement.SE_ItemViewItemCheckIndicator, options
+            )
+            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QtGui.QColor(t["primary"]))
+            if get_mode() == "dark":
+                painter.drawRect(indicator_rect)
+            else:
+                painter.drawRoundedRect(QtCore.QRectF(indicator_rect), 3, 3)
+            if options.checkState == Qt.CheckState.Checked:
+                self._selected_check_icon.paint(
+                    painter, indicator_rect.adjusted(2, 2, -2, -2)
+                )
 
         ctx = QtGui.QAbstractTextDocumentLayout.PaintContext()
 
-        if option.state & QStyle.StateFlag.State_Selected:
+        if selected or item_hover:
             ctx.palette.setColor(
                 QPalette.ColorRole.Text,
-                option.palette.color(
-                    QPalette.ColorGroup.Active,
-                    QPalette.ColorRole.HighlightedText,
-                ),
+                options.palette.color(QPalette.ColorRole.Text),
             )
         else:
             ctx.palette.setColor(
@@ -46,6 +98,7 @@ class HTMLDelegate(QtWidgets.QStyledItemDelegate):
                     QPalette.ColorGroup.Active, QPalette.ColorRole.Text
                 ),
             )
+        text_color = ctx.palette.color(QPalette.ColorRole.Text)
 
         text_rect = style.subElementRect(
             QStyle.SubElement.SE_ItemViewItemText, options
@@ -54,23 +107,59 @@ class HTMLDelegate(QtWidgets.QStyledItemDelegate):
         if index.column() != 0:
             text_rect.adjust(5, 0, 0, 0)
 
-        margin_constant = 4
-        margin = (option.rect.height() - options.fontMetrics.height()) // 2
-        margin = margin - margin_constant
+        if index.data(LOCKED_ROLE):
+            icon_size = max(
+                10, min(13, QtGui.QFontMetrics(options.font).height() - 2)
+            )
+            icon_rect = QtCore.QRect(
+                text_rect.left(),
+                option.rect.center().y() - icon_size // 2,
+                icon_size,
+                icon_size,
+            )
+            painter.drawPixmap(
+                icon_rect, self._colored_lock_pixmap(text_color, icon_size)
+            )
+            text_rect.setLeft(text_rect.left() + icon_size)
+
+        margin = max(0, int((option.rect.height() - doc.size().height()) / 2))
         text_rect.setTop(text_rect.top() + margin)
 
         painter.translate(text_rect.topLeft())
         painter.setClipRect(text_rect.translated(-text_rect.topLeft()))
-        self.doc.documentLayout().draw(painter, ctx)
+        doc.documentLayout().draw(painter, ctx)
 
         painter.restore()
 
+    def _colored_lock_pixmap(self, color, size):
+        color = QtGui.QColor(color)
+        color.setAlpha(190)
+        key = color.rgba(), size
+        if key not in self._lock_pixmaps:
+            source = self._lock_icon.pixmap(size, size)
+            pixmap = QtGui.QPixmap(source.size())
+            pixmap.fill(Qt.GlobalColor.transparent)
+            painter = QtGui.QPainter(pixmap)
+            painter.drawPixmap(0, 0, source)
+            painter.setCompositionMode(
+                QtGui.QPainter.CompositionMode.CompositionMode_SourceIn
+            )
+            painter.fillRect(pixmap.rect(), color)
+            painter.end()
+            self._lock_pixmaps[key] = pixmap
+        return self._lock_pixmaps[key]
+
     # QT Overload
-    def sizeHint(self, _, _2):
-        margin_constant = 4
+    def sizeHint(self, option, index):
+        font = option.font if option is not None else QtGui.QFont()
+        doc = self._document_for_index(index, font)
+        font_metrics = QtGui.QFontMetrics(font)
+        width = int(doc.idealWidth())
+        if index.data(LOCKED_ROLE):
+            width += max(10, min(13, font_metrics.height() - 2))
         return QtCore.QSize(
-            int(self.doc.idealWidth()),
-            int(self.doc.size().height() - margin_constant),
+            width,
+            max(int(doc.size().height()), font_metrics.height() + 4),
         )
 
 
@@ -94,6 +183,12 @@ class LabelListWidgetItem(QtGui.QStandardItem):
     def shape(self):
         return self.data(Qt.ItemDataRole.UserRole)
 
+    def set_locked(self, locked):
+        self.setData(bool(locked), LOCKED_ROLE)
+
+    def is_locked(self):
+        return bool(self.data(LOCKED_ROLE))
+
     def __hash__(self):
         return id(self)
 
@@ -114,10 +209,14 @@ class StandardItemModel(QtGui.QStandardItemModel):
 class LabelListWidget(QtWidgets.QListView):
     item_double_clicked = QtCore.pyqtSignal(LabelListWidgetItem)
     item_selection_changed = QtCore.pyqtSignal(list, list)
+    items_lock_requested = QtCore.pyqtSignal(list)
 
     def __init__(self):
         super().__init__()
+        self.setMouseTracking(True)
         self._selected_items = []
+        self._ignore_mouse_move_selection = False
+        self._preserved_selected_items = []
 
         self.setWindowFlags(Qt.WindowType.Window)
         self.setModel(StandardItemModel())
@@ -127,9 +226,8 @@ class LabelListWidget(QtWidgets.QListView):
             QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection
         )
         self.setDragDropMode(
-            QtWidgets.QAbstractItemView.DragDropMode.InternalMove
+            QtWidgets.QAbstractItemView.DragDropMode.NoDragDrop
         )
-        self.setDefaultDropAction(Qt.DropAction.MoveAction)
 
         self.doubleClicked.connect(self.item_double_clicked_event)
         self.selectionModel().selectionChanged.connect(
@@ -164,6 +262,61 @@ class LabelListWidget(QtWidgets.QListView):
     def item_double_clicked_event(self, index):
         self.item_double_clicked.emit(self.model().itemFromIndex(index))
 
+    def mouseDoubleClickEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            event.accept()
+            return
+        index = self.indexAt(event.pos())
+        if index.isValid():
+            self.item_double_clicked_event(index)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def mousePressEvent(self, event):
+        self._preserved_selected_items = []
+        if event.button() == Qt.MouseButton.RightButton:
+            index = self.indexAt(event.pos())
+            if not index.isValid():
+                event.accept()
+                return
+            if not self.selectionModel().isSelected(index):
+                self.clearSelection()
+                self.select_item(self.model().itemFromIndex(index))
+            self.items_lock_requested.emit(self.selected_items())
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton:
+            index = self.indexAt(event.pos())
+            self._ignore_mouse_move_selection = (
+                index.isValid() and self.selectionModel().isSelected(index)
+            )
+            if (
+                self._ignore_mouse_move_selection
+                and len(self.selectedIndexes()) > 1
+                and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            ):
+                self._preserved_selected_items = self.selected_items()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if (
+            self._ignore_mouse_move_selection
+            and event.buttons() & Qt.MouseButton.LeftButton
+        ):
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._ignore_mouse_move_selection = False
+        super().mouseReleaseEvent(event)
+        if self._preserved_selected_items:
+            self.clearSelection()
+            for item in self._preserved_selected_items:
+                self.select_item(item)
+            self._preserved_selected_items = []
+
     def selected_items(self):
         return [self.model().itemFromIndex(i) for i in self.selectedIndexes()]
 
@@ -174,7 +327,6 @@ class LabelListWidget(QtWidgets.QListView):
         if not isinstance(item, LabelListWidgetItem):
             raise TypeError("item must be LabelListWidgetItem")
         self.model().setItem(self.model().rowCount(), 0, item)
-        item.setSizeHint(self.itemDelegate().sizeHint(None, None))
 
     def remove_item(self, item):
         index = self.model().indexFromItem(item)

@@ -118,7 +118,6 @@ celerybeat.pid
 .env
 .venv
 .idea
-.github
 env/
 venv/
 ENV/

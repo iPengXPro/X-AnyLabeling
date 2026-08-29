@@ -51,6 +51,49 @@ from anylabeling.config import (
 from anylabeling import config as anylabeling_config
 
 
+def is_wsl_environment():
+    if os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSL_INTEROP"):
+        return True
+
+    try:
+        with open("/proc/version", "r", encoding="utf-8") as f:
+            return "microsoft" in f.read().lower()
+    except OSError:
+        return False
+
+
+def get_default_qt_platform():
+    if os.environ.get("QT_QPA_PLATFORM"):
+        return None
+
+    if is_wsl_environment() and os.environ.get("WAYLAND_DISPLAY"):
+        return "xcb"
+
+    return None
+
+
+def build_startup_banner(colorize):
+    orange = "38;2;247;134;64"
+    coral = "38;2;243;101;94"
+    teal = "38;2;35;104;122"
+    purple = "38;2;139;88;125"
+    logo = (
+        f"{colorize('██▄', orange)}  {colorize('▄██', coral)}",
+        f"  {colorize('▀█', orange)}{colorize('█▀', coral)}  ",
+        f"  {colorize('▄█', teal)}{colorize('█▄', purple)}  ",
+        f"{colorize('██▀', teal)}  {colorize('▀██', purple)}",
+    )
+    details = (
+        "Anylabeling",
+        f"Version  {__version__}",
+        f"Docs     {__url__}",
+        "Github   https://github.com/CVHub520/X-AnyLabeling",
+    )
+    return "\n".join(
+        f"{logo_line} {detail}" for logo_line, detail in zip(logo, details)
+    )
+
+
 def main():
     multiprocessing.freeze_support()
 
@@ -250,12 +293,14 @@ def main():
 
     from anylabeling.views.mainwindow import MainWindow
     from anylabeling.views.labeling.logger import logger
-    from anylabeling.views.labeling.utils import new_icon, gradient_text
+    from anylabeling.views.labeling.utils import new_icon
+    from anylabeling.views.labeling.utils.general import format_color
     from anylabeling.views.labeling.utils.theme import (
         init_theme,
         get_app_stylesheet,
         get_dark_palette,
     )
+    from anylabeling.views.labeling.utils.qt import apply_application_font
     from anylabeling.views.labeling.utils.update_checker import (
         check_for_updates_async,
     )
@@ -300,13 +345,19 @@ def main():
     qt_platform = config_from_args.pop("qt_platform", None)
 
     logger.setLevel(getattr(logging, logger_level.upper()))
-    logger.info(
-        f"🚀 {gradient_text(f'X-AnyLabeling v{__version__} launched!')}"
-    )
-    logger.info(f"⭐ If you like it, give us a star: {__url__}")
+    for banner_line in build_startup_banner(format_color).splitlines():
+        logger.info(banner_line)
     if qt_platform:
         os.environ["QT_QPA_PLATFORM"] = qt_platform
         logger.info(f"🖥️ Using Qt platform: {qt_platform}")
+    else:
+        default_qt_platform = get_default_qt_platform()
+        if default_qt_platform:
+            os.environ["QT_QPA_PLATFORM"] = default_qt_platform
+            logger.info(
+                "🖥️ Detected WSL/Wayland; using Qt platform: "
+                f"{default_qt_platform}"
+            )
 
     anylabeling_config.current_config_file = config_file_or_yaml
     config = get_config(config_file_or_yaml, config_from_args, show_msg=True)
@@ -347,6 +398,7 @@ def main():
             )
 
     app = QtWidgets.QApplication(sys.argv)
+    apply_application_font(config.get("font_family"))
     init_theme(config.get("theme", "light"))
     _dark_palette = get_dark_palette()
     if _dark_palette is not None:

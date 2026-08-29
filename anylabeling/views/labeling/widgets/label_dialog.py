@@ -43,7 +43,18 @@ def natural_sort_key(s):
 class ColoredComboBox(QtWidgets.QComboBox):
     def __init__(self, parent=None):
         super(ColoredComboBox, self).__init__(parent)
-        self.setStyleSheet(get_settings_combo_style())
+        t = get_theme()
+        self.setStyleSheet(get_settings_combo_style() + f"""
+            QComboBox {{
+                background-color: {t["background_secondary"]};
+                border: 1px solid {t["border"]};
+                border-radius: 6px;
+            }}
+            QComboBox:hover {{
+                background-color: {t["background_secondary"]};
+                border-color: {t["border_light"]};
+            }}
+            """)
 
     def addModeItem(self, text, userData=None):
         self.addItem(text, userData)
@@ -1133,7 +1144,9 @@ class LabelModifyDialog(QtWidgets.QDialog):
                 src_shapes, dst_shapes = data["shapes"], []
                 for shape in src_shapes:
                     label = shape["label"]
-                    if self.parent.label_info[label]["delete"]:
+                    if self.parent.label_info[label][
+                        "delete"
+                    ] and not shape.get("locked", False):
                         continue
                     if self.parent.label_info[label]["value"]:
                         shape["label"] = self.parent.label_info[label]["value"]
@@ -1273,14 +1286,61 @@ class LabelDialog(QtWidgets.QDialog):
         self._fit_to_content = fit_to_content
 
         super(LabelDialog, self).__init__(parent)
+        self.setObjectName("LabelDialog")
+        t = get_theme()
+        self.setStyleSheet(f"""
+            QDialog#LabelDialog QLineEdit,
+            QDialog#LabelDialog QTextEdit {{
+                background-color: {t["background_secondary"]};
+                color: {t["text"]};
+                border: 1px solid {t["border"]};
+                border-radius: 0px;
+                margin: 0px;
+                selection-background-color: {t["selection"]};
+            }}
+            QDialog#LabelDialog QLineEdit {{
+                padding: 2px 4px;
+            }}
+            QDialog#LabelDialog QTextEdit {{
+                padding: 4px;
+            }}
+            QDialog#LabelDialog QLineEdit:hover,
+            QDialog#LabelDialog QTextEdit:hover {{
+                border-color: {t["border_light"]};
+            }}
+            QDialog#LabelDialog QLineEdit:focus,
+            QDialog#LabelDialog QTextEdit:focus {{
+                border: 1px solid {t["highlight"]};
+            }}
+            QDialog#LabelDialog QPushButton {{
+                background-color: {t["surface"]};
+                color: {t["text"]};
+                border: 1px solid {t["border"]};
+                border-radius: 0px;
+                margin: 0px;
+                min-width: 72px;
+                min-height: 22px;
+                max-height: 22px;
+                padding: 0 8px;
+            }}
+            QDialog#LabelDialog QPushButton:hover {{
+                background-color: {t["surface_hover"]};
+            }}
+            QDialog#LabelDialog QPushButton:pressed {{
+                background-color: {t["surface_pressed"]};
+            }}
+        """)
+        control_height = 24
         self.edit = LabelQLineEdit()
         self.edit.setPlaceholderText(text)
+        self.edit.setFixedHeight(control_height)
         self.edit.setValidator(utils.label_validator())
         self.edit.editingFinished.connect(self.postprocess)
         if flags:
             self.edit.textChanged.connect(self.update_flags)
         self.edit_group_id = QtWidgets.QLineEdit()
         self.edit_group_id.setPlaceholderText(self.tr("Group ID"))
+        self.edit_group_id.setFixedHeight(control_height)
         self.edit_group_id.setValidator(
             QtGui.QRegularExpressionValidator(
                 QtCore.QRegularExpression(r"\d*"), None
@@ -1297,6 +1357,7 @@ class LabelDialog(QtWidgets.QDialog):
         self.linking_input.setPlaceholderText(
             self.tr("Enter linking, e.g., [0,1]")
         )
+        self.linking_input.setFixedHeight(control_height)
         linking_font = (
             self.linking_input.font()
         )  # Adjust placeholder font size
@@ -1309,18 +1370,21 @@ class LabelDialog(QtWidgets.QDialog):
             row_height * 4 + 2 * self.linking_list.frameWidth()
         )
         self.add_linking_button = QtWidgets.QPushButton(self.tr("Add"))
+        self.add_linking_button.setFixedHeight(control_height)
         self.add_linking_button.clicked.connect(self.add_linking_pair)
 
         layout = QtWidgets.QVBoxLayout()
         layout.setContentsMargins(10, 10, 10, 10)
         if show_text_field:
             layout_edit = QtWidgets.QHBoxLayout()
+            layout_edit.setSpacing(6)
             layout_edit.addWidget(self.edit, 4)
             layout_edit.addWidget(self.edit_group_id, 2)
             layout.addLayout(layout_edit)
 
         # Add linking layout
         layout_linking = QtWidgets.QHBoxLayout()
+        layout_linking.setSpacing(6)
         layout_linking.addWidget(self.linking_input, 4)
         layout_linking.addWidget(self.add_linking_button, 2)
         layout.addLayout(layout_linking)
@@ -1335,6 +1399,8 @@ class LabelDialog(QtWidgets.QDialog):
         )
         bb.button(bb.StandardButton.Ok).setIcon(utils.new_icon("done"))
         bb.button(bb.StandardButton.Cancel).setIcon(utils.new_icon("undo"))
+        bb.button(bb.StandardButton.Ok).setFixedHeight(control_height)
+        bb.button(bb.StandardButton.Cancel).setFixedHeight(control_height)
         bb.accepted.connect(self.validate)
         bb.rejected.connect(self.reject)
 
@@ -1410,7 +1476,7 @@ class LabelDialog(QtWidgets.QDialog):
             if (
                 isinstance(linking_pairs, list)
                 and len(linking_pairs) == 2
-                and all(isinstance(item, int) for item in linking_pairs)
+                and all(type(item) is int for item in linking_pairs)
             ):
                 if linking_pairs in self.get_kie_linking():
                     QtWidgets.QMessageBox.warning(
@@ -1418,7 +1484,10 @@ class LabelDialog(QtWidgets.QDialog):
                         self.tr("Duplicate Entry"),
                         self.tr("This linking pair already exists."),
                     )
-                self.linking_list.addItem(str(linking_pairs))
+                    return
+                item = QtWidgets.QListWidgetItem(str(linking_pairs))
+                item.setData(Qt.ItemDataRole.UserRole, linking_pairs)
+                self.linking_list.addItem(item)
                 self.linking_input.clear()
                 self.linking_list.setHidden(
                     False
@@ -1454,9 +1523,15 @@ class LabelDialog(QtWidgets.QDialog):
         if kie_linking is None:
             kie_linking = []
         self.linking_list.clear()
+        unique_pairs = []
         for linking_pair in kie_linking:
-            self.linking_list.addItem(str(linking_pair))
-        self.linking_list.setHidden(False if kie_linking else True)
+            if linking_pair in unique_pairs:
+                continue
+            unique_pairs.append(linking_pair)
+            item = QtWidgets.QListWidgetItem(str(linking_pair))
+            item.setData(Qt.ItemDataRole.UserRole, linking_pair)
+            self.linking_list.addItem(item)
+        self.linking_list.setHidden(False if unique_pairs else True)
 
     def get_last_label(self):
         return self._last_label
@@ -1590,7 +1665,7 @@ class LabelDialog(QtWidgets.QDialog):
         kie_linking = []
         for index in range(self.linking_list.count()):
             item = self.linking_list.item(index)
-            kie_linking.append(eval(item.text()))
+            kie_linking.append(item.data(Qt.ItemDataRole.UserRole))
         return kie_linking
 
     def pop_up(

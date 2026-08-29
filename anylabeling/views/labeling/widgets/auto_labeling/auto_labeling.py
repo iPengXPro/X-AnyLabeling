@@ -5,12 +5,13 @@ import collections
 from anylabeling.config import get_config
 
 from PyQt6 import uic
-from PyQt6.QtCore import Qt, pyqtSignal, pyqtSlot, QPoint
+from PyQt6.QtCore import Qt, pyqtSignal, pyqtSlot, QPoint, QTimer
 from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QWidget,
@@ -34,6 +35,7 @@ from anylabeling.views.labeling.utils.style import (
     get_normal_button_style,
     get_highlight_button_style,
     get_settings_combo_style,
+    get_model_selection_scroll_area_style,
     get_toggle_button_style,
     get_download_progress_bar_style,
     get_cancel_download_button_style,
@@ -51,6 +53,26 @@ from anylabeling.views.labeling.widgets.searchable_model_dropdown import (
     _get_models_config_path,
     SearchableModelDropdownPopup,
 )
+
+
+def update_model_selection_scroll_area_height(scroll_area):
+    content_widget = scroll_area.widget()
+    if content_widget is None:
+        return
+    scroll_bar = scroll_area.horizontalScrollBar()
+    scroll_bar_height = (
+        scroll_bar.sizeHint().height()
+        if scroll_bar.maximum() > scroll_bar.minimum()
+        else 0
+    )
+    scroll_area.setFixedHeight(
+        content_widget.sizeHint().height() + scroll_bar_height
+    )
+    content_layout = content_widget.layout()
+    if content_layout is not None:
+        content_layout.invalidate()
+        content_layout.activate()
+        content_layout.setGeometry(content_widget.rect())
 
 
 class AutoLabelingWidget(QWidget):
@@ -84,6 +106,7 @@ class AutoLabelingWidget(QWidget):
         "output_label",
         "output_select_combobox",
         "toggle_preserve_existing_annotations",
+        "button_classes_filter",
         "button_run",
         "edit_text",
         "mask_fineness_slider",
@@ -96,6 +119,14 @@ class AutoLabelingWidget(QWidget):
         self.parent = parent
         current_dir = os.path.dirname(__file__)
         uic.loadUi(os.path.join(current_dir, "auto_labeling.ui"), self)
+        self.model_selection_scroll_area.setStyleSheet(
+            get_model_selection_scroll_area_style()
+        )
+        scroll_bar = self.model_selection_scroll_area.horizontalScrollBar()
+        scroll_bar.rangeChanged.connect(
+            self._update_model_selection_scroll_area_height
+        )
+        self._update_model_selection_scroll_area_height()
 
         self.skip_auto_prediction = False
         self.model_manager = ModelManager()
@@ -167,6 +198,7 @@ class AutoLabelingWidget(QWidget):
             self.button_sliding_window.setEnabled(enable)
             self.edit_sliding_window_size.setEnabled(enable)
             self.edit_sliding_window_overlap.setEnabled(enable)
+            self.button_segment_everything.setEnabled(enable)
             self.button_skip_detection.setEnabled(enable)
             self.upn_select_combobox.setEnabled(enable)
             self.gd_select_combobox.setEnabled(enable)
@@ -186,6 +218,7 @@ class AutoLabelingWidget(QWidget):
         self.initial_iou_value = 0
         self.initial_preserve_annotations_state = False
         self.skip_detection = False
+        self._amg_warning_confirmed = False
 
         # ===================================
         #  Auto labeling buttons
@@ -385,6 +418,7 @@ class AutoLabelingWidget(QWidget):
         )
 
         # --- Configuration for: mask_fineness_slider ---
+        self.mask_fineness_slider.setMinimumWidth(120)
         self.mask_fineness_slider.setStyleSheet(
             ChatbotDialogStyle.get_slider_style()
         )
@@ -408,6 +442,16 @@ class AutoLabelingWidget(QWidget):
         """)
         self.on_mask_fineness_changed(self.mask_fineness_slider.value())
 
+        # --- Configuration for: button_segment_everything ---
+        self.button_segment_everything.setText(self.tr("AMG"))
+        self.button_segment_everything.setStyleSheet(get_normal_button_style())
+        self.button_segment_everything.clicked.connect(
+            self.on_segment_everything_clicked
+        )
+        self.button_segment_everything.setToolTip(
+            self.tr("Automatically segment the whole image (no prompts)")
+        )
+
         # ===================================
         #  End of Auto labeling buttons
         # ===================================
@@ -428,6 +472,7 @@ class AutoLabelingWidget(QWidget):
         self.populate_gd_combobox()
         self.populate_remote_server_combobox()
         self.update_shortcut_button_texts()
+        self._queue_model_selection_scroll_area_height_update()
 
     def _split_label_and_shortcut(self, text):
         normalized = str(text).strip()
@@ -886,6 +931,26 @@ class AutoLabelingWidget(QWidget):
                 self.parent.image, self.parent.filename
             )
 
+    def on_segment_everything_clicked(self):
+        """Trigger prompt-free full-image segmentation."""
+        if not self._amg_warning_confirmed:
+            reply = QMessageBox.warning(
+                self,
+                self.tr("AMG"),
+                self.tr(
+                    "AMG may take a long time to process the current image. "
+                    "Do you want to continue?"
+                ),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+            self._amg_warning_confirmed = True
+
+        self.model_manager.set_auto_labeling_marks([{"type": "auto_grid"}])
+        self.run_prediction()
+
     def run_vl_prediction(self):
         """Run visual-language prediction"""
         if self.parent.filename is not None and self.edit_text:
@@ -1136,6 +1201,7 @@ class AutoLabelingWidget(QWidget):
                 logger.warning(
                     f"Warning: Widget '{widget_name}' not found in AutoLabelingWidget."
                 )
+        self._update_model_selection_scroll_area_height()
 
         # Show sliding window controls for supported models
         model_type = model_config.get("type", "")
@@ -1186,9 +1252,23 @@ class AutoLabelingWidget(QWidget):
             "button_skip_detection",
             "mask_fineness_slider",
             "mask_fineness_value_label",
+            "button_segment_everything",
         ]
         for widget in widgets:
             getattr(self, widget).hide()
+        self._update_model_selection_scroll_area_height()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._queue_model_selection_scroll_area_height_update()
+
+    def _queue_model_selection_scroll_area_height_update(self):
+        QTimer.singleShot(0, self._update_model_selection_scroll_area_height)
+
+    def _update_model_selection_scroll_area_height(self, *_):
+        update_model_selection_scroll_area_height(
+            self.model_selection_scroll_area
+        )
 
     def on_new_marks(self, marks):
         """Handle new marks"""
@@ -1429,6 +1509,15 @@ class AutoLabelingWidget(QWidget):
         self.remote_server_select_combobox.clear()
 
     @staticmethod
+    def _set_combobox_tooltip(combo):
+        text = combo.currentText()
+        combo.setToolTip(text)
+        for index in range(combo.count()):
+            combo.setItemData(
+                index, combo.itemText(index), Qt.ItemDataRole.ToolTipRole
+            )
+
+    @staticmethod
     def _is_capabilities_remote_model(model_info):
         if not isinstance(model_info, dict):
             return False
@@ -1464,6 +1553,7 @@ class AutoLabelingWidget(QWidget):
     @pyqtSlot()
     def on_remote_server_model_changed(self):
         """Handle remote server model change"""
+        self._set_combobox_tooltip(self.remote_server_select_combobox)
         model_id = self.remote_server_select_combobox.currentData()
         if model_id:
             self.model_manager.set_remote_server_model(model_id)
@@ -1503,11 +1593,13 @@ class AutoLabelingWidget(QWidget):
             self.remote_server_select_combobox.addItem(
                 display_name, userData=model_id
             )
+        self._set_combobox_tooltip(self.remote_server_select_combobox)
 
         self.remote_server_select_combobox.blockSignals(False)
 
         if available_models:
             self.remote_server_select_combobox.setCurrentIndex(0)
+            self._set_combobox_tooltip(self.remote_server_select_combobox)
             first_model_id = list(available_models.keys())[0]
             self.model_manager.set_remote_server_model(first_model_id)
             self.update_remote_server_widgets(first_model_id)
@@ -1529,6 +1621,7 @@ class AutoLabelingWidget(QWidget):
     def on_task_changed(self):
         """Handle task change"""
 
+        self._set_combobox_tooltip(self.remote_task_select_combobox)
         current_index = self.remote_task_select_combobox.currentIndex()
         task_id = self.remote_task_select_combobox.currentData()
         logger.debug(
@@ -1570,9 +1663,11 @@ class AutoLabelingWidget(QWidget):
             self.remote_task_select_combobox.addItem(
                 task_name, userData=task_id
             )
+        self._set_combobox_tooltip(self.remote_task_select_combobox)
 
         self.remote_task_select_combobox.blockSignals(False)
         self.remote_task_select_combobox.setCurrentIndex(0)
+        self._set_combobox_tooltip(self.remote_task_select_combobox)
         first_task_id = available_tasks[0].get("id")
         self.model_manager.set_task(first_task_id)
         self.update_task_widgets(available_tasks[0])

@@ -6,7 +6,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PyQt6 import QtWidgets
+    from PyQt6 import QtGui, QtWidgets
 
     from anylabeling.views.labeling.settings.controller import SettingsController
     from anylabeling.views.labeling.settings.dialog import SettingsDialog
@@ -68,9 +68,9 @@ class TestSettingsDialogLayout(unittest.TestCase):
         self.assertEqual(bottom_margins.top(), 8)
         self.assertEqual(bottom_margins.bottom(), 8)
 
-        self.assertEqual(dialog.shortcuts_bottom_panel.minimumHeight(), 48)
-        self.assertEqual(dialog.shortcuts_bottom_panel.maximumHeight(), 48)
-        self.assertEqual(dialog.shortcuts_bottom_panel.height(), 48)
+        self.assertEqual(dialog.shortcuts_bottom_panel.minimumHeight(), 56)
+        self.assertEqual(dialog.shortcuts_bottom_panel.maximumHeight(), 56)
+        self.assertEqual(dialog.shortcuts_bottom_panel.height(), 56)
 
     def test_canvas_uses_same_viewport_gap(self):
         dialog = self._create_dialog()
@@ -93,6 +93,23 @@ class TestSettingsDialogLayout(unittest.TestCase):
         self.assertEqual(bottom_margins.top(), 8)
         self.assertEqual(bottom_margins.bottom(), 8)
 
+    def test_canvas_label_font_size_editor_uses_supported_range(self):
+        dialog = self._create_dialog()
+        dialog._render_primary("Canvas")
+        self.app.processEvents()
+
+        spinbox = next(
+            editor
+            for editor in dialog.content_body.findChildren(QtWidgets.QSpinBox)
+            if editor.minimum() == 6 and editor.maximum() == 48
+        )
+        self.assertEqual(spinbox.value(), 8)
+
+        spinbox.setValue(12)
+        self.assertEqual(
+            dialog._controller.get_value("canvas.label_font_size"), 12
+        )
+
     def test_shape_uses_same_viewport_gap(self):
         dialog = self._create_dialog()
         dialog._render_primary("Shape")
@@ -113,6 +130,30 @@ class TestSettingsDialogLayout(unittest.TestCase):
         self.assertEqual(bottom_margins.right(), 0)
         self.assertEqual(bottom_margins.top(), 8)
         self.assertEqual(bottom_margins.bottom(), 8)
+
+    def test_line_width_editors_use_half_pixel_steps(self):
+        dialog = self._create_dialog()
+        dialog._render_primary("Shape")
+        self.app.processEvents()
+
+        shape_width = dialog.content_body.findChildren(
+            QtWidgets.QDoubleSpinBox
+        )[0]
+        self.assertEqual(shape_width.minimum(), 0.5)
+        self.assertEqual(shape_width.maximum(), 20.0)
+        self.assertEqual(shape_width.singleStep(), 0.5)
+
+        dialog.show_field("canvas.crosshair.width")
+        self.app.processEvents()
+        crosshair_width = next(
+            editor
+            for editor in dialog.content_body.findChildren(
+                QtWidgets.QDoubleSpinBox
+            )
+            if editor.minimum() == 0.5 and editor.maximum() == 10.0
+        )
+        self.assertEqual(dialog._active_primary, "Canvas")
+        self.assertEqual(crosshair_width.singleStep(), 0.5)
 
     def test_general_titles_remain_english_while_descriptions_translate(self):
         with mock.patch.object(
@@ -144,6 +185,31 @@ class TestSettingsDialogLayout(unittest.TestCase):
         spinboxes = dialog.content_body.findChildren(QtWidgets.QSpinBox)
         self.assertEqual(len(spinboxes), 1)
         self.assertEqual(spinboxes[0].value(), 256)
+
+    def test_general_font_selector_lists_available_font_families(self):
+        dialog = self._create_dialog()
+        dialog._render_primary("General")
+        self.app.processEvents()
+
+        font_combo = next(
+            combo
+            for combo in dialog.content_body.findChildren(QtWidgets.QComboBox)
+            if combo.findData(None) >= 0
+        )
+        available_families = QtGui.QFontDatabase.families()
+        listed_families = [
+            font_combo.itemData(index)
+            for index in range(1, font_combo.count())
+        ]
+        self.assertIsNone(font_combo.itemData(0))
+        self.assertEqual(listed_families, available_families)
+
+        if available_families:
+            font_combo.setCurrentIndex(1)
+            self.assertEqual(
+                dialog._controller.get_value("font_family"),
+                available_families[0],
+            )
 
     def test_shortcuts_reset_viewport_margins(self):
         dialog = self._create_dialog()

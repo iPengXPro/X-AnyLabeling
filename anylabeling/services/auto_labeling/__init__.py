@@ -17,6 +17,7 @@ _CUSTOM_MODELS = [
     "yolox",
     "yolov5_resnet",
     "yolov6_face",
+    "scrfd",
     "rtdetr",
     "yolo_nas",
     "yolox_dwpose",
@@ -57,6 +58,7 @@ _CUSTOM_MODELS = [
     "depth_anything_v2",
     "yolow_ram",
     "rtdetrv2",
+    "rio_detr",
     "yolov8_det_track",
     "yolov8_seg_track",
     "yolov8_obb_track",
@@ -75,14 +77,20 @@ _CUSTOM_MODELS = [
     "rfdetr",
     "rfdetr_seg",
     "dfine",
+    "dfine_seg",
     "yolo12",
     "yolo26",
     "yolo26_seg",
     "yolo26_obb",
     "yolo26_pose",
+    "yolo26_det_track",
+    "yolo26_seg_track",
+    "yolo26_obb_track",
+    "yolo26_pose_track",
     "u_rtdetr",
     "yoloe",
     "ppocr_v5",
+    "ppocr_v6",
     "deimv2",
 ]
 
@@ -130,6 +138,7 @@ _AUTO_LABELING_MASK_FINENESS_MODELS = [
     "grounding_sam2",
     "edge_sam",
     "rfdetr_seg",
+    "dfine_seg",
 ]
 
 
@@ -153,6 +162,7 @@ _AUTO_LABELING_CROPPING_MODE_MODELS = [
 _SKIP_DET_MODELS = [
     "ppocr_v4",
     "ppocr_v5",
+    "ppocr_v6",
 ]
 
 
@@ -182,6 +192,10 @@ _AUTO_LABELING_RESET_TRACKER_MODELS = [
     "yolo11_seg_track",
     "yolo11_obb_track",
     "yolo11_pose_track",
+    "yolo26_det_track",
+    "yolo26_seg_track",
+    "yolo26_obb_track",
+    "yolo26_pose_track",
 ]
 
 
@@ -196,6 +210,7 @@ _AUTO_LABELING_CONF_MODELS = [
     "grounding_dino_api",
     "rtdetr",
     "rtdetrv2",
+    "rio_detr",
     "yolo_nas",
     "yolov5_obb",
     "yolov5_seg",
@@ -204,6 +219,7 @@ _AUTO_LABELING_CONF_MODELS = [
     "yolov5_sahi",
     "yolov6",
     "yolov6_face",
+    "scrfd",
     "yolov7",
     "yolov8_sam2",
     "yolov8_obb",
@@ -233,12 +249,17 @@ _AUTO_LABELING_CONF_MODELS = [
     "rfdetr_seg",
     "deimv2",
     "dfine",
+    "dfine_seg",
     "yolo12",
     "yolo26",
     "yolo26_sahi",
     "yolo26_seg",
     "yolo26_obb",
     "yolo26_pose",
+    "yolo26_det_track",
+    "yolo26_seg_track",
+    "yolo26_obb_track",
+    "yolo26_pose_track",
     "u_rtdetr",
     "yoloe",
     "grounding_sam2",
@@ -258,6 +279,7 @@ _AUTO_LABELING_IOU_MODELS = [
     "yolov5",
     "yolov5_sahi",
     "yolov6",
+    "scrfd",
     "yolov7",
     "yolov8_sam2",
     "yolov8_obb",
@@ -281,7 +303,12 @@ _AUTO_LABELING_IOU_MODELS = [
     "yolo11_pose_track",
     "yolox",
     "yolo12",
+    "yolo26_det_track",
+    "yolo26_seg_track",
+    "yolo26_obb_track",
+    "yolo26_pose_track",
     "yoloe",
+    "dfine_seg",
 ]
 
 
@@ -321,6 +348,7 @@ _AUTO_LABELING_PRESERVE_EXISTING_ANNOTATIONS_STATE_MODELS = [
     "grounding_dino_api",
     "rtdetr",
     "rtdetrv2",
+    "rio_detr",
     "yolo_nas",
     "yolov5_obb",
     "yolov5_seg",
@@ -328,6 +356,7 @@ _AUTO_LABELING_PRESERVE_EXISTING_ANNOTATIONS_STATE_MODELS = [
     "yolov5",
     "yolov5_sahi",
     "yolov6",
+    "scrfd",
     "yolov7",
     "yolov8_sam2",
     "yolov8_obb",
@@ -359,12 +388,17 @@ _AUTO_LABELING_PRESERVE_EXISTING_ANNOTATIONS_STATE_MODELS = [
     "segment_anything_3",
     "deimv2",
     "dfine",
+    "dfine_seg",
     "yolo12",
     "yolo26",
     "yolo26_sahi",
     "yolo26_seg",
     "yolo26_obb",
     "yolo26_pose",
+    "yolo26_det_track",
+    "yolo26_seg_track",
+    "yolo26_obb_track",
+    "yolo26_pose_track",
     "u_rtdetr",
     "yoloe",
     "segment_anything_2_video",
@@ -404,13 +438,18 @@ _THUMBNAIL_RENDER_MODELS = {
 # --- batch_processing_invalid_models ---
 _BATCH_PROCESSING_INVALID_MODELS = [
     "segment_anything",
-    "segment_anything_2",
     "sam_med2d",
     "sam_hq",
     "efficientvit_sam",
     "edge_sam",
     "open_vision",
     "geco",
+]
+
+
+# --- batch_processing_auto_grid_models ---
+_BATCH_PROCESSING_AUTO_GRID_MODELS = [
+    "segment_anything_2",
 ]
 
 

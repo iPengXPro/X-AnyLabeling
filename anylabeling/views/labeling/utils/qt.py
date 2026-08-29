@@ -11,6 +11,20 @@ from anylabeling.views.labeling.logger import logger
 from .image import get_supported_image_extensions
 
 
+def apply_application_font(font_family):
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return
+    default_font = getattr(app, "_xanylabeling_default_font", None)
+    if default_font is None:
+        default_font = QtGui.QFont(app.font())
+        app._xanylabeling_default_font = default_font
+    app_font = QtGui.QFont(default_font)
+    if font_family:
+        app_font.setFamily(font_family)
+    app.setFont(app_font)
+
+
 def scan_all_images(folder_path):
     try:
         extensions = get_supported_image_extensions()
@@ -142,7 +156,12 @@ def distance_to_line(point, line):
         return np.linalg.norm(p3 - p2)
     if np.linalg.norm(p2 - p1) == 0:
         return 0
-    return np.linalg.norm(np.cross(p2 - p1, p1 - p3)) / np.linalg.norm(p2 - p1)
+    line_vector = p2 - p1
+    point_vector = p1 - p3
+    cross_product = (
+        line_vector[0] * point_vector[1] - line_vector[1] * point_vector[0]
+    )
+    return abs(cross_product) / np.linalg.norm(line_vector)
 
 
 def fmt_shortcut(text):

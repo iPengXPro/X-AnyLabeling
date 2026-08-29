@@ -11,6 +11,7 @@ from anylabeling.views.common.device_manager import device_manager
 from .. import utils
 from ..logger import logger
 from ..shape import Shape
+from ..utils.qt import apply_application_font
 from ..widgets import LabelDialog
 
 LABEL_OPACITY = 128
@@ -57,7 +58,12 @@ class SettingsRuntimeApplier:
             "shortcuts.open_dir": self._widget.actions.open_dir,
             "shortcuts.open_chatbot": self._widget.actions.open_chatbot,
             "shortcuts.open_vqa": self._widget.actions.open_vqa,
-            "shortcuts.open_classifier": self._widget.actions.open_classifier,
+            "shortcuts.open_image_classifier": (
+                self._widget.actions.open_image_classifier
+            ),
+            "shortcuts.open_video_classifier": (
+                self._widget.actions.open_video_classifier
+            ),
             "shortcuts.open_paddleocr": self._widget.actions.open_paddleocr,
             "shortcuts.save": self._widget.actions.save,
             "shortcuts.save_as": self._widget.actions.save_as,
@@ -75,8 +81,10 @@ class SettingsRuntimeApplier:
             "shortcuts.fit_window": self._widget.actions.fit_window,
             "shortcuts.fit_width": self._widget.actions.fit_width,
             "shortcuts.show_navigator": self._widget.actions.show_navigator,
+            "shortcuts.toggle_image_tags": self._widget.actions.show_image_tags,
             "shortcuts.create_polygon": self._widget.actions.create_mode,
             "shortcuts.create_brush_polygon": self._widget.actions.create_brush_polygon_mode,
+            "shortcuts.create_magic_wand": self._widget.actions.create_magic_wand_mode,
             "shortcuts.create_rectangle": self._widget.actions.create_rectangle_mode,
             "shortcuts.create_cuboid": self._widget.actions.create_cuboid_mode,
             "shortcuts.create_rotation": self._widget.actions.create_rotation_mode,
@@ -205,7 +213,11 @@ class SettingsRuntimeApplier:
         )
 
     def apply_change(self, key: str, value: Any) -> None:
+        if key == "font_family":
+            apply_application_font(value)
+            return
         if key in {
+            "canvas.label_font_size",
             "canvas.epsilon",
             "canvas.double_click",
             "canvas.double_click_edit_label",
@@ -217,10 +229,13 @@ class SettingsRuntimeApplier:
             self.apply_canvas_wheel_edit()
             return
         if key.startswith("canvas.crosshair."):
-            self.apply_canvas_crosshair()
+            self.apply_canvas_crosshair(key, value)
             return
-        if key == "canvas.brush.point_distance":
+        if key.startswith("canvas.brush."):
             self.apply_canvas_brush()
+            return
+        if key.startswith("canvas.magic_wand."):
+            self.apply_canvas_magic_wand()
             return
         if key.startswith("canvas.attributes."):
             self.apply_canvas_attributes()
@@ -243,7 +258,7 @@ class SettingsRuntimeApplier:
             "shape_color",
             "default_shape_color",
         }:
-            self.apply_shape_style(key)
+            self.apply_shape_style(key, value)
             return
         if (
             key.startswith("flag_dock.")
@@ -292,6 +307,9 @@ class SettingsRuntimeApplier:
         logger.debug("No runtime handler for settings key: %s", key)
 
     def apply_canvas_basic(self) -> None:
+        self._widget.canvas.label_font_size = int(
+            self._widget._config["canvas"]["label_font_size"]
+        )
         self._widget.canvas.epsilon = float(
             self._widget._config["canvas"]["epsilon"]
         )
@@ -319,21 +337,57 @@ class SettingsRuntimeApplier:
         )
         self._widget.canvas.rect_scale_step = float(wheel_config["scale_step"])
 
-    def apply_canvas_crosshair(self) -> None:
+    def apply_canvas_crosshair(self, key: str = "", value: Any = None) -> None:
         crosshair = self._widget._config["canvas"]["crosshair"]
+        width = (
+            value
+            if key == "canvas.crosshair.width" and value is not None
+            else crosshair["width"]
+        )
         self._widget.canvas.set_cross_line(
             bool(crosshair["show"]),
-            float(crosshair["width"]),
+            float(width),
             str(crosshair["color"]),
             float(crosshair["opacity"]),
         )
         self._widget.crosshair_settings = dict(crosshair)
+        self._widget.crosshair_settings["width"] = float(width)
 
     def apply_canvas_brush(self) -> None:
         brush = self._widget._config["canvas"]["brush"]
         self._widget.canvas.brush_point_distance = float(
             brush["point_distance"]
         )
+        self._widget.canvas.brush_simplify_epsilon_px = float(
+            brush["simplify_epsilon"]
+        )
+
+    def apply_canvas_magic_wand(self) -> None:
+        magic_wand = self._widget._config["canvas"]["magic_wand"]
+        canvas = self._widget.canvas
+        canvas.magic_wand_default_threshold = max(
+            0, min(255, int(magic_wand["default_threshold"]))
+        )
+        canvas.magic_wand_drag_sensitivity = max(
+            0.1, float(magic_wand["drag_sensitivity"])
+        )
+        luminance_weight = max(
+            0.0, min(1.0, float(magic_wand["luminance_weight"]))
+        )
+        if canvas.magic_wand_luminance_weight != luminance_weight:
+            canvas.magic_wand_luminance_weight = luminance_weight
+            canvas._magic_wand_distance = None
+        canvas.magic_wand_simplify_epsilon_px = max(
+            0.0, float(magic_wand["simplify_epsilon"])
+        )
+        canvas.magic_wand_opacity = max(
+            0.0, min(1.0, float(magic_wand["opacity"]))
+        )
+        if canvas._magic_wand_active:
+            canvas._update_magic_wand_preview(canvas._magic_wand_threshold)
+        else:
+            canvas._magic_wand_threshold = canvas.magic_wand_default_threshold
+            canvas.update()
 
     def apply_canvas_attributes(self) -> None:
         attrs = self._widget._config["canvas"]["attributes"]
@@ -368,7 +422,7 @@ class SettingsRuntimeApplier:
         )
         self._widget.canvas.update()
 
-    def apply_shape_style(self, key: str) -> None:
+    def apply_shape_style(self, key: str, value: Any = None) -> None:
         shape_config = self._widget._config["shape"]
         Shape.line_color = QtGui.QColor(*shape_config["line_color"])
         Shape.fill_color = QtGui.QColor(*shape_config["fill_color"])
@@ -385,7 +439,12 @@ class SettingsRuntimeApplier:
             *shape_config["hvertex_fill_color"]
         )
         Shape.point_size = int(shape_config["point_size"])
-        Shape.line_width = float(shape_config["line_width"])
+        line_width = (
+            value
+            if key == "shape.line_width" and value is not None
+            else shape_config["line_width"]
+        )
+        Shape.line_width = float(line_width)
 
         strategy_keys = {"shape_color", "default_shape_color"}
         if key in strategy_keys:
@@ -396,6 +455,7 @@ class SettingsRuntimeApplier:
             for shape in self._widget.canvas.shapes:
                 self._widget._update_shape_color(shape)
             self._refresh_label_item_colors()
+            self._widget.image_tags_widget.refresh_colors()
             self._widget.canvas.update()
             return
 

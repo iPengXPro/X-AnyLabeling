@@ -44,6 +44,7 @@ class Shape:
         "description",
         "attributes",
         "kie_linking",
+        "locked",
     ]
 
     # The following class variables influence the drawing of all shape objects.
@@ -99,6 +100,13 @@ class Shape:
         self.cache_label = None
         self.cache_description = None
         self.visible = True
+        self.locked = False
+
+        # Brush-edit state (managed by Canvas brush mode; ``mask`` is a
+        # uint8 (H, W) array while editing and ``None`` otherwise).
+        self.mask = None
+        self._brush_using_mask = False
+        self._brush_mask_version = 0
 
         # Rotation setting
         self.direction = direction
@@ -140,6 +148,8 @@ class Shape:
         }
         if self.shape_type == "rotation":
             dictData["direction"] = self.direction
+        if self.locked:
+            dictData["locked"] = True
         dictData = {
             **self.other_data,
             **dictData,
@@ -156,7 +166,16 @@ class Shape:
         self.shape_type = data.get("shape_type", "polygon")
         self.flags = data.get("flags", {})
         self.attributes = data.get("attributes", {})
-        self.kie_linking = data.get("kie_linking", [])
+        kie_linking = data.get("kie_linking", [])
+        if not isinstance(kie_linking, list) or any(
+            not isinstance(linking_pair, list)
+            or len(linking_pair) != 2
+            or any(type(value) is not int for value in linking_pair)
+            for linking_pair in kie_linking
+        ):
+            raise ValueError("kie_linking must be a list of integer pairs")
+        self.kie_linking = kie_linking
+        self.locked = data.get("locked", False)
         if self.shape_type == "rotation":
             self.direction = data.get("direction", 0)
         self.other_data = {k: v for k, v in data.items() if k not in self.KEYS}
@@ -418,8 +437,8 @@ class Shape:
                 self.select_line_color if self.selected else self.line_color
             )
             pen = QtGui.QPen(color)
-            # Try using integer sizes for smoother drawing(?)
-            pen.setWidth(max(1, int(round(self.line_width / self.scale))))
+            pen.setWidthF(float(self.line_width))
+            pen.setCosmetic(True)
             if self.difficult and self.shape_type != "point":
                 pen.setStyle(QtCore.Qt.PenStyle.DashLine)
             painter.setPen(pen)
@@ -513,9 +532,8 @@ class Shape:
                 painter.drawPath(back_path)
                 painter.setPen(pen)
                 orient_pen = QtGui.QPen(QtGui.QColor(255, 165, 0, 220))
-                orient_pen.setWidth(
-                    max(1, int(round(self.line_width / self.scale)))
-                )
+                orient_pen.setWidthF(float(self.line_width))
+                orient_pen.setCosmetic(True)
                 painter.setPen(orient_pen)
                 painter.drawLine(self.points[0], self.points[1])
                 painter.setPen(pen)
@@ -580,7 +598,8 @@ class Shape:
                     else self.line_color
                 )
                 pen = QtGui.QPen(outline_color)
-                pen.setWidth(max(1, int(round(self.line_width / self.scale))))
+                pen.setWidthF(float(self.line_width))
+                pen.setCosmetic(True)
                 painter.setPen(pen)
                 painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
                 painter.drawEllipse(
@@ -609,7 +628,8 @@ class Shape:
 
         color = QtGui.QColor(0, 0, 0)
         pen = QtGui.QPen(color)
-        pen.setWidth(max(1, int(round(self.line_width / self.scale))))
+        pen.setWidthF(float(self.line_width))
+        pen.setCosmetic(True)
         painter.setPen(pen)
         painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
 

@@ -1,3 +1,4 @@
+import ast
 import os
 import cv2
 import numpy as np
@@ -14,7 +15,7 @@ from anylabeling.views.labeling.utils.opencv import qt_img_to_rgb_cv_img
 from ..model import Model
 from ..engines import OnnxBaseModel
 from ..types import AutoLabelingResult
-from ..trackers import BOTSORT, BYTETracker
+from ..trackers import BOTSORT, BYTETracker, TRACKTRACK
 from ..utils import (
     letterbox,
     scale_boxes,
@@ -144,10 +145,13 @@ class YOLO(Model):
                 self.tracker = BYTETracker(tracker_args, frame_rate=30)
             elif tracker_args.tracker_type == "botsort":
                 self.tracker = BOTSORT(tracker_args, frame_rate=30)
+            elif tracker_args.tracker_type == "tracktrack":
+                self.tracker = TRACKTRACK(tracker_args, frame_rate=30)
             else:
                 self.tracker = None
                 logger.error(
-                    "Only 'bytetrack' and 'botsort' are supported for now, "
+                    "Only 'bytetrack', 'botsort' and 'tracktrack' are "
+                    "supported for now, "
                     f"but got '{tracker_args.tracker_type}'!"
                 )
         else:
@@ -170,6 +174,7 @@ class YOLO(Model):
             "yolov5_det_track",
             "yolov8_det_track",
             "yolo11_det_track",
+            "yolo26_det_track",
             "u_rtdetr",
         ]:
             self.task = "det"
@@ -180,6 +185,7 @@ class YOLO(Model):
             "yolo11_seg",
             "yolo11_seg_track",
             "yolo26_seg",
+            "yolo26_seg_track",
         ]:
             self.task = "seg"
         elif self.model_type in [
@@ -188,6 +194,7 @@ class YOLO(Model):
             "yolo11_obb",
             "yolo11_obb_track",
             "yolo26_obb",
+            "yolo26_obb_track",
         ]:
             self.task = "obb"
         elif self.model_type in [
@@ -197,6 +204,7 @@ class YOLO(Model):
             "yolo11_pose",
             "yolo11_pose_track",
             "yolo26_pose",
+            "yolo26_pose_track",
         ]:
             self.task = "pose"
             self.keypoint_name = {}
@@ -208,8 +216,28 @@ class YOLO(Model):
                 self.keypoint_name[class_name] = keypoints
             self.classes = list(self.classes.keys())
             kpt_shape_str = self.net.get_metadata_info("kpt_shape")
-            if kpt_shape_str and isinstance(kpt_shape_str, str):
-                self.kpt_shape = eval(kpt_shape_str)
+            if kpt_shape_str is not None:
+                try:
+                    kpt_shape = ast.literal_eval(kpt_shape_str)
+                except (SyntaxError, ValueError, TypeError) as e:
+                    raise ValueError(
+                        f"Invalid 'kpt_shape' metadata in model "
+                        f"'{model_abs_path}': {kpt_shape_str!r}"
+                    ) from e
+                if (
+                    not isinstance(kpt_shape, (list, tuple))
+                    or len(kpt_shape) != 2
+                    or any(
+                        type(value) is not int or value <= 0
+                        for value in kpt_shape
+                    )
+                    or kpt_shape[1] not in (2, 3)
+                ):
+                    raise ValueError(
+                        f"Invalid 'kpt_shape' metadata in model "
+                        f"'{model_abs_path}': {kpt_shape_str!r}"
+                    )
+                self.kpt_shape = kpt_shape
             else:
                 self.kpt_shape = None
             if self.kpt_shape is None:
@@ -390,6 +418,10 @@ class YOLO(Model):
             "yolo26_obb",
             "yolo26_seg",
             "yolo26_pose",
+            "yolo26_det_track",
+            "yolo26_obb_track",
+            "yolo26_seg_track",
+            "yolo26_pose_track",
         ]:
             # End-to-end models: determine nm for seg task, nkpt/ndim for pose task
             nm = 0
@@ -421,6 +453,10 @@ class YOLO(Model):
             "yolo26_obb",
             "yolo26_seg",
             "yolo26_pose",
+            "yolo26_det_track",
+            "yolo26_obb_track",
+            "yolo26_seg_track",
+            "yolo26_pose_track",
         ]
         if self.task == "seg" and not is_end2end:
             proto = preds[1][-1] if len(preds[1]) == 3 else preds[1]

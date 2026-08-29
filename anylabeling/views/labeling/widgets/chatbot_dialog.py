@@ -38,6 +38,7 @@ from PyQt6.QtGui import (
     QIcon,
     QPixmap,
     QColor,
+    QPainter,
     QTextCursor,
     QTextCharFormat,
 )
@@ -48,9 +49,65 @@ from anylabeling.views.labeling.chatbot import *
 from anylabeling.views.labeling.logger import logger
 from anylabeling.views.labeling.utils.general import open_url
 from anylabeling.views.labeling.utils.qt import new_icon, new_icon_path
+from anylabeling.views.labeling.utils.theme import get_theme
 from anylabeling.views.labeling.widgets.model_dropdown_widget import (
     ModelDropdown,
 )
+
+HELP_ICON_SIZE = 14
+HELP_ICON_RENDER_SCALE = 2
+VISIBILITY_ICON_SIZE = 16
+VISIBILITY_ICON_RENDER_SCALE = 2
+
+
+def _new_help_icon():
+    real_size = HELP_ICON_SIZE * HELP_ICON_RENDER_SCALE
+    source_pixmap = QIcon(new_icon_path("help-circle", "svg")).pixmap(
+        QSize(real_size, real_size)
+    )
+    if source_pixmap.isNull():
+        return QIcon(new_icon("help-circle", "svg"))
+
+    tinted_pixmap = QPixmap(source_pixmap.size())
+    tinted_pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tinted_pixmap)
+    painter.drawPixmap(0, 0, source_pixmap)
+    painter.setCompositionMode(
+        QPainter.CompositionMode.CompositionMode_SourceIn
+    )
+    painter.fillRect(
+        tinted_pixmap.rect(), QColor(get_theme()["text_secondary"])
+    )
+    painter.end()
+
+    icon = QIcon()
+    icon.addPixmap(tinted_pixmap, QIcon.Mode.Normal)
+    icon.addPixmap(tinted_pixmap, QIcon.Mode.Disabled)
+    return icon
+
+
+def _new_visibility_icon(icon_name):
+    real_size = VISIBILITY_ICON_SIZE * VISIBILITY_ICON_RENDER_SCALE
+    source_pixmap = QIcon(new_icon_path(icon_name, "svg")).pixmap(
+        QSize(real_size, real_size)
+    )
+    if source_pixmap.isNull():
+        return QIcon(new_icon(icon_name, "svg"))
+
+    tinted_pixmap = QPixmap(source_pixmap.size())
+    tinted_pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tinted_pixmap)
+    painter.drawPixmap(0, 0, source_pixmap)
+    painter.setCompositionMode(
+        QPainter.CompositionMode.CompositionMode_SourceIn
+    )
+    painter.fillRect(tinted_pixmap.rect(), QColor(get_theme()["text"]))
+    painter.end()
+
+    icon = QIcon()
+    icon.addPixmap(tinted_pixmap, QIcon.Mode.Normal)
+    icon.addPixmap(tinted_pixmap, QIcon.Mode.Disabled)
+    return icon
 
 
 class ChatbotDialog(QDialog):
@@ -241,9 +298,7 @@ class ChatbotDialog(QDialog):
         # Create the message input
         self.message_input = QTextEdit()
         self.message_input.setPlaceholderText(
-            self.tr(
-                "Type something and Ctrl+↩︎ to send. Use @image to add an image."
-            )
+            self.tr("Type a message and press Enter to send.")
         )
         self.message_input.setStyleSheet(
             ChatbotDialogStyle.get_message_input_style()
@@ -407,7 +462,8 @@ class ChatbotDialog(QDialog):
             import_media_btn_modes, import_media_btn_names
         ):
             btn = QPushButton()
-            btn.setIcon(QIcon(new_icon(btn_mode, "svg")))
+            icon_name = "folder-chatbot" if btn_mode == "folder" else btn_mode
+            btn.setIcon(QIcon(new_icon(icon_name, "svg")))
             btn.setFixedSize(*ICON_SIZE_NORMAL)
             btn.setStyleSheet(ChatbotDialogStyle.get_button_style())
             btn.clicked.connect(
@@ -480,17 +536,23 @@ class ChatbotDialog(QDialog):
         label_with_help = QWidget()
         label_help_layout = QHBoxLayout(label_with_help)
         label_help_layout.setContentsMargins(0, 0, 0, 0)
+        label_help_layout.setSpacing(4)
 
         api_docs_url = self.providers[self.default_provider]["api_docs_url"]
         api_help_btn = QPushButton()
         api_help_btn.setObjectName("api_help_btn")
-        api_help_btn.setIcon(QIcon(new_icon("help-circle", "svg")))
+        api_help_btn.setIcon(_new_help_icon())
+        api_help_btn.setIconSize(QSize(HELP_ICON_SIZE, HELP_ICON_SIZE))
         api_help_btn.setFixedSize(*ICON_SIZE_SMALL)
         api_help_btn.setStyleSheet(ChatbotDialogStyle.get_help_btn_style())
         api_help_btn.setCursor(self.click_cursor)
         api_help_btn.clicked.connect(lambda: open_url(api_docs_url))
-        label_help_layout.addWidget(api_address_label)
-        label_help_layout.addWidget(api_help_btn)
+        label_help_layout.addWidget(
+            api_address_label, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        label_help_layout.addWidget(
+            api_help_btn, 0, Qt.AlignmentFlag.AlignVCenter
+        )
         label_help_layout.addStretch()
         if not api_docs_url:
             api_help_btn.setVisible(False)
@@ -526,18 +588,24 @@ class ChatbotDialog(QDialog):
         key_label_with_help = QWidget()
         key_label_help_layout = QHBoxLayout(key_label_with_help)
         key_label_help_layout.setContentsMargins(0, 0, 0, 0)
-        key_label_help_layout.addWidget(api_key_label)
+        key_label_help_layout.setSpacing(4)
+        key_label_help_layout.addWidget(
+            api_key_label, 0, Qt.AlignmentFlag.AlignVCenter
+        )
         api_key_url = self.providers[self.default_provider]["api_key_url"]
         api_key_help_btn = QPushButton()
         api_key_help_btn.setObjectName("api_key_help_btn")
-        api_key_help_btn.setIcon(QIcon(new_icon("help-circle", "svg")))
+        api_key_help_btn.setIcon(_new_help_icon())
+        api_key_help_btn.setIconSize(QSize(HELP_ICON_SIZE, HELP_ICON_SIZE))
         api_key_help_btn.setFixedSize(*ICON_SIZE_SMALL)
         api_key_help_btn.setStyleSheet(ChatbotDialogStyle.get_help_btn_style())
         api_key_help_btn.setCursor(self.click_cursor)
         api_key_help_btn.clicked.connect(lambda: open_url(api_key_url))
         if not api_key_url:
             api_key_help_btn.setVisible(False)
-        key_label_help_layout.addWidget(api_key_help_btn)
+        key_label_help_layout.addWidget(
+            api_key_help_btn, 0, Qt.AlignmentFlag.AlignVCenter
+        )
         key_label_help_layout.addStretch()
 
         api_key_container.addWidget(key_label_with_help)
@@ -560,7 +628,10 @@ class ChatbotDialog(QDialog):
 
         self.toggle_visibility_btn = QPushButton()
         self.toggle_visibility_btn.setFixedSize(*ICON_SIZE_NORMAL)
-        self.toggle_visibility_btn.setIcon(QIcon(new_icon("eye-off", "svg")))
+        self.toggle_visibility_btn.setIcon(_new_visibility_icon("eye-off"))
+        self.toggle_visibility_btn.setIconSize(
+            QSize(VISIBILITY_ICON_SIZE, VISIBILITY_ICON_SIZE)
+        )
         self.toggle_visibility_btn.setCheckable(True)
         self.toggle_visibility_btn.setStyleSheet(
             ChatbotDialogStyle.get_button_style()
@@ -591,7 +662,8 @@ class ChatbotDialog(QDialog):
         ]
         model_help_btn = QPushButton()
         model_help_btn.setObjectName("model_help_btn")
-        model_help_btn.setIcon(QIcon(new_icon("help-circle", "svg")))
+        model_help_btn.setIcon(_new_help_icon())
+        model_help_btn.setIconSize(QSize(HELP_ICON_SIZE, HELP_ICON_SIZE))
         model_help_btn.setFixedSize(*ICON_SIZE_SMALL)
         model_help_btn.setStyleSheet(ChatbotDialogStyle.get_help_btn_style())
         model_help_btn.setCursor(self.click_cursor)
@@ -599,8 +671,12 @@ class ChatbotDialog(QDialog):
         if not model_docs_url:
             model_help_btn.setVisible(False)
 
-        model_label_help_layout.addWidget(model_name_label)
-        model_label_help_layout.addWidget(model_help_btn)
+        model_label_help_layout.addWidget(
+            model_name_label, 0, Qt.AlignmentFlag.AlignVCenter
+        )
+        model_label_help_layout.addWidget(
+            model_help_btn, 0, Qt.AlignmentFlag.AlignVCenter
+        )
         model_name_container.addWidget(model_label_with_help)
         model_name_container.addStretch()
         api_settings_layout.addLayout(model_name_container)
@@ -613,6 +689,24 @@ class ChatbotDialog(QDialog):
         self.model_button.setMinimumHeight(40)
         self.model_button.setText(get_default_model_id(self.default_provider))
         api_settings_layout.addWidget(self.model_button)
+
+        self.custom_model_input = QLineEdit()
+        custom_model_name = self.providers["custom"].get("model_name", "")
+        if not custom_model_name and self.default_provider == "custom":
+            custom_model_name = _model_settings["model_id"] or ""
+        self.custom_model_input.setText(custom_model_name)
+        self.custom_model_input.setPlaceholderText(self.tr("Model Name"))
+        self.custom_model_input.setStyleSheet(
+            ChatbotDialogStyle.get_settings_edit_style()
+        )
+        self.custom_model_input.setMinimumHeight(40)
+        self.custom_model_input.setVisible(self.default_provider == "custom")
+        self.custom_model_input.installEventFilter(self)
+        self.custom_model_input.textChanged.connect(
+            self.on_custom_model_changed
+        )
+        api_settings_layout.addWidget(self.custom_model_input)
+        self.model_button.setVisible(self.default_provider != "custom")
         api_settings_layout.addStretch()
 
         # Second tab - Model Parameters
@@ -644,7 +738,8 @@ class ChatbotDialog(QDialog):
         temp_label.setStyleSheet(ChatbotDialogStyle.get_settings_label_style())
 
         temp_info_btn = QPushButton()
-        temp_info_btn.setIcon(QIcon(new_icon("help-circle", "svg")))
+        temp_info_btn.setIcon(_new_help_icon())
+        temp_info_btn.setIconSize(QSize(HELP_ICON_SIZE, HELP_ICON_SIZE))
         temp_info_btn.setFixedSize(*ICON_SIZE_SMALL)
         temp_info_btn.setStyleSheet(ChatbotDialogStyle.get_help_btn_style())
         temp_info_btn.installEventFilter(self)
@@ -656,10 +751,12 @@ class ChatbotDialog(QDialog):
         )
         self.temp_value.setAlignment(Qt.AlignmentFlag.AlignRight)
 
-        temp_header.addWidget(temp_label)
-        temp_header.addWidget(temp_info_btn)
+        temp_header.addWidget(temp_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        temp_header.addWidget(temp_info_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         temp_header.addStretch()
-        temp_header.addWidget(self.temp_value)
+        temp_header.addWidget(
+            self.temp_value, 0, Qt.AlignmentFlag.AlignVCenter
+        )
         model_params_layout.addLayout(temp_header)
 
         # Temperature slider
@@ -799,12 +896,18 @@ class ChatbotDialog(QDialog):
         self.current_assistant_message = None
 
         # Fetch available models
-        models_data = get_models_data(
-            self.default_provider,
-            self.providers[self.default_provider]["api_address"],
-            self.providers[self.default_provider]["api_key"],
-        )
+        models_data = {}
+        if self.default_provider != "custom":
+            models_data = get_models_data(
+                self.default_provider,
+                self.providers[self.default_provider]["api_address"],
+                self.providers[self.default_provider]["api_key"],
+            )
         self.selected_model = _model_settings["model_id"]
+        if self.default_provider == "custom":
+            self.selected_model = (
+                self.custom_model_input.text().strip() or None
+            )
         self.model_dropdown = ModelDropdown(models_data, self.default_provider)
         self.model_dropdown.hide()
         self.model_dropdown.modelSelected.connect(self.on_model_selected)
@@ -859,6 +962,8 @@ class ChatbotDialog(QDialog):
     def switch_provider(self, provider):
         """Switch between different model providers"""
         if provider in self.providers:
+            self.default_provider = provider
+
             # set api address and key
             api_address = self.providers[provider]["api_address"]
             api_key = self.providers[provider]["api_key"]
@@ -868,8 +973,33 @@ class ChatbotDialog(QDialog):
             )
             self.api_key.setText(api_key)
 
-            models_data = get_models_data(provider, api_address, api_key)
+            models_data = {}
+            if provider != "custom":
+                models_data = get_models_data(provider, api_address, api_key)
             self.model_dropdown.update_models_data(models_data, provider)
+
+            is_custom = provider == "custom"
+            self.custom_model_input.setVisible(is_custom)
+            self.model_button.setVisible(not is_custom)
+            if is_custom:
+                self.selected_model = (
+                    self.custom_model_input.text().strip() or None
+                )
+            else:
+                provider_models = models_data.get(provider, {})
+                self.selected_model = next(
+                    (
+                        model_name
+                        for model_name, model_data in provider_models.items()
+                        if model_data.get("selected", False)
+                    ),
+                    None,
+                )
+                button_text = "Select Model"
+                if self.selected_model:
+                    button_text = f"{self.selected_model} ({provider})"
+                self.model_button.setText(button_text)
+            save_model_selection(provider, self.selected_model)
 
             # update help button urls
             button_url_mapping = [
@@ -893,6 +1023,15 @@ class ChatbotDialog(QDialog):
                         )
                     else:
                         button.setVisible(False)
+
+    def on_custom_model_changed(self, model_name):
+        """Handle the custom model name changed event."""
+        if self.default_provider != "custom":
+            return
+        self.selected_model = model_name.strip() or None
+        self.providers["custom"]["model_name"] = model_name.strip()
+        save_json(self.providers, get_providers_config_path())
+        save_model_selection("custom", self.selected_model)
 
     def on_api_address_changed(self):
         """Handle the API address changed event"""
@@ -1301,6 +1440,7 @@ class ChatbotDialog(QDialog):
         # Reset streaming state
         self.streaming = False
         self.set_components_enabled(True)
+        self.restore_send_button()
 
         # Auto focus on message input after generation
         self.message_input.setFocus()
@@ -1318,12 +1458,10 @@ class ChatbotDialog(QDialog):
         """Toggle visibility of API key"""
         if self.api_key.echoMode() == QLineEdit.EchoMode.Password:
             self.api_key.setEchoMode(QLineEdit.EchoMode.Normal)
-            self.toggle_visibility_btn.setIcon(QIcon(new_icon("eye", "svg")))
+            self.toggle_visibility_btn.setIcon(_new_visibility_icon("eye"))
         else:
             self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
-            self.toggle_visibility_btn.setIcon(
-                QIcon(new_icon("eye-off", "svg"))
-            )
+            self.toggle_visibility_btn.setIcon(_new_visibility_icon("eye-off"))
 
     def navigate_image(self, direction="next", index=None):
         """Navigate to previous or next image and load its chat history
@@ -2030,18 +2168,11 @@ class ChatbotDialog(QDialog):
                     return True
 
         if obj == self.message_input and event.type() == QEvent.Type.KeyPress:
-            if (
-                event.key() == Qt.Key.Key_Return
-                and event.modifiers() & Qt.KeyboardModifier.ControlModifier
-            ):
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                    return False
                 self.start_generation()
                 return True
-            elif (
-                event.key() == Qt.Key.Key_Return
-                and not event.modifiers() & Qt.KeyboardModifier.ControlModifier
-            ):
-                # Enter without Ctrl adds a new line
-                return False
         # Prevent Enter key from triggering buttons when in settings fields
         elif (
             hasattr(self, "api_address")
@@ -2049,7 +2180,13 @@ class ChatbotDialog(QDialog):
             and hasattr(self, "api_key")
         ):
             if (
-                obj in [self.api_address, self.model_button, self.api_key]
+                obj
+                in [
+                    self.api_address,
+                    self.model_button,
+                    self.api_key,
+                    self.custom_model_input,
+                ]
                 and event.type() == QEvent.Type.KeyPress
             ):
                 if (
@@ -2188,6 +2325,7 @@ class ChatbotDialog(QDialog):
             logger.debug(f"Error in streaming generation: {e}")
             self.stream_handler.report_error(str(e))
             self.stream_handler.finished.emit(False)
+            self.stream_handler.stop_loading()
 
     def set_components_enabled(self, enabled):
         """Enable or disable UI components during streaming"""
