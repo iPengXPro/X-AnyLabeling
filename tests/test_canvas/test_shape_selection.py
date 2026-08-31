@@ -170,3 +170,82 @@ class TestCanvasShapeSelection(unittest.TestCase):
         candidates = self.canvas._shape_hit_candidates(QtCore.QPointF(60, 60))
 
         self.assertEqual(candidates, [outer])
+
+    def _move_mouse_with_ctrl(self, x, y):
+        point = QtCore.QPointF(x, y)
+        event = QtGui.QMouseEvent(
+            QtCore.QEvent.Type.MouseMove,
+            point,
+            point,
+            QtCore.Qt.MouseButton.NoButton,
+            QtCore.Qt.MouseButton.NoButton,
+            QtCore.Qt.KeyboardModifier.ControlModifier,
+        )
+        self.canvas.mouseMoveEvent(event)
+
+    def test_ctrl_click_toggles_off_already_selected_shape(self):
+        shape = self.make_rectangle("shape", 40, 40, 80, 80)
+        self.canvas.shapes = [shape]
+        self.canvas.selected_shapes = [shape]
+
+        self.canvas.select_shape_point(
+            QtCore.QPointF(60, 60), multiple_selection_mode=True
+        )
+
+        self.assertEqual(self.canvas.selected_shapes, [])
+
+    def test_ctrl_move_off_roi_keeps_selection(self):
+        shape = self.make_rectangle("shape", 40, 40, 80, 80)
+        self.canvas.shapes = [shape]
+        self.canvas.selected_shapes = [shape]
+        self.canvas.h_shape_is_hovered = True
+
+        self._move_mouse_with_ctrl(180, 180)
+
+        self.assertEqual(self.canvas.selected_shapes, [shape])
+
+    def test_select_all_shortcut_selects_every_shape(self):
+        s1 = self.make_rectangle("a", 10, 10, 50, 50)
+        s2 = self.make_rectangle("b", 100, 100, 150, 150)
+        self.canvas.shapes = [s1, s2]
+        self.canvas.select_all_shortcut = "Ctrl+Shift+X"
+        self.canvas.selected_shapes = []
+
+        collected = []
+        self.canvas.selection_changed.connect(
+            lambda shapes: collected.extend(shapes)
+        )
+
+        event = QtGui.QKeyEvent(
+            QtCore.QEvent.Type.KeyPress,
+            QtCore.Qt.Key.Key_X,
+            QtCore.Qt.KeyboardModifier.ControlModifier
+            | QtCore.Qt.KeyboardModifier.ShiftModifier,
+        )
+        self.canvas.keyPressEvent(event)
+
+        self.assertEqual(self.canvas._is_select_all_shortcut(event), True)
+        self.assertEqual(
+            sorted(s.label for s in collected), ["a", "b"]
+        )
+
+    def test_plain_x_does_not_trigger_select_all(self):
+        s1 = self.make_rectangle("a", 10, 10, 50, 50)
+        self.canvas.shapes = [s1]
+        self.canvas.select_all_shortcut = "Ctrl+Shift+X"
+        self.canvas.selected_shapes = []
+
+        collected = []
+        self.canvas.selection_changed.connect(
+            lambda shapes: collected.extend(shapes)
+        )
+
+        event = QtGui.QKeyEvent(
+            QtCore.QEvent.Type.KeyPress,
+            QtCore.Qt.Key.Key_X,
+            QtCore.Qt.KeyboardModifier.NoModifier,
+        )
+        self.canvas.keyPressEvent(event)
+
+        self.assertEqual(self.canvas._is_select_all_shortcut(event), False)
+        self.assertEqual(collected, [])

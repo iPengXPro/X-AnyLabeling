@@ -1129,6 +1129,11 @@ class AutoLabelingWidget(QWidget):
                 self.edit_sliding_window_overlap.value()
             )
 
+        # Auto-upload classes defined in the model yaml to the label list
+        classes = model_config.get("classes") if model_config else None
+        if classes:
+            self.parent.load_labels(list(classes), clear_existing=True)
+
         # Update specific mode in UI if specific model is loaded
         if model_config.get("type") == "upn":
             self.update_upn_mode_ui()

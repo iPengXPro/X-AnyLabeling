@@ -111,6 +111,7 @@ class Canvas(
             "scale_step", 0.05
         )
         self.auto_highlight_shape = kwargs.pop("auto_highlight_shape", False)
+        self.select_all_shortcut = kwargs.pop("select_all_shortcut", None)
         self.attributes_config = kwargs.pop("attributes", {})
         self.rotation_config = kwargs.pop("rotation", {})
         self.mask_config = kwargs.pop("mask", {})
@@ -2501,8 +2502,15 @@ class Canvas(
             self.override_cursor(CURSOR_DEFAULT)
             self.setToolTip("")
             self.setStatusTip("")
+            # Keep the selection when Ctrl is held (multi-select / deselect),
+            # so leaving a ROI does not clear the whole selection.
             if self.h_shape_is_hovered and self.selected_shapes:
-                self.deselect_shape()
+                ctrl_pressed = (
+                    ev.modifiers()
+                    & QtCore.Qt.KeyboardModifier.ControlModifier
+                )
+                if not ctrl_pressed:
+                    self.deselect_shape()
         self.vertex_selected.emit(self.h_vertex is not None)
 
         if prev_hover_shape != self.h_shape:
@@ -2890,11 +2898,16 @@ class Canvas(
                 ev.accept()
                 return
             if self.editing():
+                ctrl_pressed = (
+                    ev.modifiers()
+                    & QtCore.Qt.KeyboardModifier.ControlModifier
+                )
                 if (
                     self.h_shape is not None
                     and self.h_shape_is_selected
                     and not self.moving_shape
                     and not self.h_shape_is_hovered
+                    and not ctrl_pressed
                 ):
                     self.selection_changed.emit(
                         [x for x in self.selected_shapes if x != self.h_shape]
@@ -3058,6 +3071,12 @@ class Canvas(
                         )
                     else:
                         self.selection_changed.emit([shape])
+                    self.h_shape_is_selected = False
+                elif multiple_selection_mode:
+                    # Ctrl + click on an already-selected shape toggles it off.
+                    self.selection_changed.emit(
+                        [s for s in self.selected_shapes if s is not shape]
+                    )
                     self.h_shape_is_selected = False
                 else:
                     self.h_shape_is_selected = True
@@ -5208,10 +5227,34 @@ class Canvas(
                 self.rotating_shape = True
 
     # QT Overload
+    def _is_select_all_shortcut(self, ev):
+        """Return whether this key event matches the select-all shortcut."""
+        shortcut_text = self.select_all_shortcut or "Ctrl+Shift+X"
+        try:
+            seq = QtGui.QKeySequence(shortcut_text)
+        except Exception:
+            return False
+        if seq.isEmpty() or seq.count() != 1:
+            return False
+        combo = seq[0]
+        combo_mods = combo.keyboardModifiers()
+        combo_int = int(combo.key()) | int(
+            combo_mods.value if hasattr(combo_mods, "value") else combo_mods
+        )
+        ev_mods = ev.modifiers()
+        event_int = int(ev.key()) | int(
+            ev_mods.value if hasattr(ev_mods, "value") else ev_mods
+        )
+        return combo_int == event_int
+
     def keyPressEvent(self, ev):  # noqa: C901
         """Key press event"""
         modifiers = ev.modifiers()
         key = ev.key()
+        if self._is_select_all_shortcut(ev):
+            self.select_shapes(list(self.shapes))
+            ev.accept()
+            return
         if key == QtCore.Qt.Key.Key_Space and not ev.isAutoRepeat():
             self._space_pressed = True
             self._clear_space_pan_hover_state()

@@ -423,6 +423,9 @@ class LabelingWidget(LabelDialog):
             auto_highlight_shape=self._config.get(
                 "auto_highlight_shape", False
             ),
+            select_all_shortcut=self._config["shortcuts"].get(
+                "select_all_shapes", "Ctrl+Shift+X"
+            ),
             attributes=self._config["canvas"].get("attributes", {}),
             rotation=self._config["canvas"].get("rotation", {}),
             mask=self._config["canvas"].get("mask", {}),
@@ -1198,6 +1201,15 @@ class LabelingWidget(LabelDialog):
         )
         self.select_toggle_action = select_toggle_shapes
 
+        select_all_shapes = action(
+            self.tr("Select All Shapes"),
+            self.select_all_shapes,
+            shortcut=shortcuts.get("select_all_shapes", "Ctrl+Shift+X"),
+            icon="labels",
+            tip=self.tr("Select all shapes on the current image"),
+            enabled=True,
+        )
+
         ultralytics_train = action(
             "Ultralytics",
             lambda: self.start_training("ultralytics"),
@@ -1953,6 +1965,7 @@ class LabelingWidget(LabelDialog):
             loop_thru_labels=loop_thru_labels,
             loop_select_labels=loop_select_labels,
             select_toggle_shapes=select_toggle_shapes,
+            select_all_shapes=select_all_shapes,
             file_menu_actions=(
                 open_,
                 openvideo,
@@ -2305,6 +2318,7 @@ class LabelingWidget(LabelDialog):
             loop_thru_labels,
             loop_select_labels,
             select_toggle_shapes,
+            select_all_shapes,
             run_all_images,
             toggle_auto_labeling_widget,
             None,
@@ -3138,6 +3152,12 @@ class LabelingWidget(LabelDialog):
         self.label_filter_combobox.text_box.clear()
         self.gid_filter_combobox.gid_box.clear()
         self._update_select_toggle_button_tooltip()
+
+    def select_all_shapes(self):
+        """Select all shapes on the current image (Ctrl+A)."""
+        if not self.canvas.shapes:
+            return
+        self.canvas.select_shapes(list(self.canvas.shapes))
 
     def toggle_select_all(self):
         if self.select_toggle_action is None:
