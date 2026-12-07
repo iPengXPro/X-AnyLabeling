@@ -58,6 +58,7 @@ class SettingsRuntimeApplier:
             "shortcuts.open_dir": self._widget.actions.open_dir,
             "shortcuts.open_chatbot": self._widget.actions.open_chatbot,
             "shortcuts.open_vqa": self._widget.actions.open_vqa,
+            "shortcuts.open_pointcloud": self._widget.actions.open_pointcloud,
             "shortcuts.open_image_classifier": (
                 self._widget.actions.open_image_classifier
             ),
@@ -75,6 +76,8 @@ class SettingsRuntimeApplier:
             "shortcuts.open_next_unchecked": self._widget.actions.open_next_unchecked_image,
             "shortcuts.open_prev_unchecked": self._widget.actions.open_prev_unchecked_image,
             "shortcuts.toggle_annotation_checked": self._widget.actions.toggle_annotation_checked,
+            "shortcuts.clear_annotation_checked": self._widget.actions.clear_annotation_checked,
+            "shortcuts.fail_annotation_checked": self._widget.actions.fail_annotation_checked,
             "shortcuts.zoom_in": self._widget.actions.zoom_in,
             "shortcuts.zoom_out": self._widget.actions.zoom_out,
             "shortcuts.zoom_to_original": self._widget.actions.zoom_org,
@@ -208,11 +211,26 @@ class SettingsRuntimeApplier:
                 )
             ).format(
                 utils.fmt_shortcut(combo or "-"),
-                utils.fmt_shortcut(self._widget.tr("Ctrl+Wheel")),
+                self._widget.tr("Wheel"),
             )
         )
 
     def apply_change(self, key: str, value: Any) -> None:
+        if key == "image_jump_step":
+            self._widget.update_browse_actions()
+            return
+        if key == "canvas.wheel_navigation_mode":
+            self._widget.canvas.wheel_navigation_mode = value
+            policy = (
+                Qt.ScrollBarPolicy.ScrollBarAsNeeded
+                if value == "traditional"
+                else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+            )
+            area = self._widget._canvas_scroll_area
+            area.setHorizontalScrollBarPolicy(policy)
+            area.setVerticalScrollBarPolicy(policy)
+            self._widget.constrain_canvas_pan()
+            return
         if key == "font_family":
             apply_application_font(value)
             return
@@ -296,7 +314,6 @@ class SettingsRuntimeApplier:
             "device",
             "logger_level",
             "remote_server_settings.timeout",
-            "training.ultralytics.project_readonly",
             "file_search",
         }:
             self.apply_runtime_advanced(key, value)
@@ -391,6 +408,7 @@ class SettingsRuntimeApplier:
 
     def apply_canvas_attributes(self) -> None:
         attrs = self._widget._config["canvas"]["attributes"]
+        self._widget.canvas.attr_font_size = int(attrs["font_size"])
         self._widget.canvas.attr_background_color = list(
             attrs["background_color"]
         )
@@ -400,6 +418,9 @@ class SettingsRuntimeApplier:
 
     def apply_canvas_rotation(self) -> None:
         rotation = self._widget._config["canvas"]["rotation"]
+        self._widget.canvas.reset_out_of_bounds_rotation = rotation.get(
+            "reset_out_of_bounds", False
+        )
         self._widget.canvas.large_rotation_increment = math.radians(
             float(rotation["large_increment"])
         )
@@ -459,18 +480,16 @@ class SettingsRuntimeApplier:
             self._widget.canvas.update()
             return
 
-        color_key_map = {
-            "shape.line_color": "line_color",
-            "shape.fill_color": "fill_color",
-            "shape.vertex_fill_color": "vertex_fill_color",
-            "shape.select_line_color": "select_line_color",
-            "shape.select_fill_color": "select_fill_color",
-            "shape.hvertex_fill_color": "hvertex_fill_color",
-        }
-        if key in color_key_map:
-            color_value = shape_config[key.split(".", 1)[1]]
+        if key in {
+            "shape.line_color",
+            "shape.fill_color",
+            "shape.vertex_fill_color",
+            "shape.select_line_color",
+            "shape.select_fill_color",
+            "shape.hvertex_fill_color",
+        }:
             for shape in self._widget.canvas.shapes:
-                setattr(shape, color_key_map[key], QtGui.QColor(*color_value))
+                self._widget._update_shape_color(shape)
         self._widget.canvas.update()
 
     def apply_dock_features(self) -> None:
@@ -582,7 +601,7 @@ class SettingsRuntimeApplier:
         if widget is None:
             return
         button = getattr(widget, button_name, None)
-        if button is None or not button.isEnabled():
+        if button is None or not button.isVisible() or not button.isEnabled():
             return
         button.click()
 
@@ -602,7 +621,7 @@ class SettingsRuntimeApplier:
             shape = item.shape()
             if shape is None:
                 continue
-            color = shape.fill_color.getRgb()[:3]
+            color = self._widget._get_rgb_by_label(shape.label)
             item.setBackground(QtGui.QColor(*color, LABEL_OPACITY))
             self._widget.unique_label_list.update_item_color(
                 shape.label, color, LABEL_OPACITY

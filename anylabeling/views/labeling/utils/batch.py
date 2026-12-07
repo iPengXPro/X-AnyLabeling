@@ -6,11 +6,16 @@ from PIL import Image
 from PyQt6 import QtWidgets
 from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QVBoxLayout,
+    QGridLayout,
+    QHBoxLayout,
     QProgressDialog,
     QDialog,
     QLabel,
     QLineEdit,
+    QSpinBox,
+    QPushButton,
     QDialogButtonBox,
     QApplication,
 )
@@ -30,10 +35,169 @@ from anylabeling.views.labeling.shape import Shape
 from anylabeling.views.labeling.utils._io import io_open
 from anylabeling.views.labeling.utils.image_tags import normalize_image_tags
 from anylabeling.views.labeling.utils.qt import new_icon_path
-from anylabeling.views.labeling.utils.style import get_msg_box_style
+from anylabeling.views.labeling.utils.style import get_dialog_style
 from anylabeling.views.labeling.widgets.popup import Popup
 
 __all__ = ["run_all_images"]
+
+
+class BatchRangeDialog(QDialog):
+    def __init__(
+        self,
+        image_count,
+        start_index=1,
+        parent=None,
+        statuses=None,
+        skip_statuses=(),
+        allow_skip=True,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Auto Run"))
+        self.setMinimumWidth(440)
+        theme = get_theme()
+        self.setStyleSheet(get_dialog_style() + f"""
+            QLabel#rangeTitle {{ font-size: 18px; font-weight: 600; }}
+            QLabel#rangeHint, QLabel#rangeSummary {{
+                color: {theme["text_secondary"]};
+                font-size: 12px;
+            }}
+            QSpinBox {{
+                padding: 6px 12px;
+                font-size: 14px;
+            }}
+            QPushButton {{ min-width: 60px; }}
+            QPushButton#runButton {{
+                background-color: {theme["primary"]};
+                color: white;
+                border-color: {theme["primary"]};
+            }}
+            QPushButton#runButton:hover {{
+                background-color: {theme["primary_hover"]};
+            }}
+            QPushButton#runButton:pressed {{
+                background-color: {theme["primary_pressed"]};
+            }}
+            """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(0)
+        title = QLabel(self.tr("Image range"))
+        title.setObjectName("rangeTitle")
+        layout.addWidget(title)
+        layout.addSpacing(6)
+        hint = QLabel(self.tr("Select the first and last images to process."))
+        hint.setObjectName("rangeHint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        layout.addSpacing(20)
+
+        range_layout = QGridLayout()
+        range_layout.setHorizontalSpacing(16)
+        range_layout.setVerticalSpacing(8)
+        range_layout.setColumnStretch(0, 1)
+        range_layout.setColumnStretch(1, 1)
+        self.from_input = QSpinBox()
+        self.from_input.setRange(1, image_count)
+        self.from_input.setValue(start_index)
+        self.to_input = QSpinBox()
+        self.to_input.setRange(start_index, image_count)
+        self.to_input.setValue(image_count)
+        self.from_input.valueChanged.connect(self.to_input.setMinimum)
+        for column, (text, field) in enumerate(
+            (
+                (self.tr("From"), self.from_input),
+                (self.tr("To"), self.to_input),
+            )
+        ):
+            label = QLabel(text)
+            label.setBuddy(field)
+            field.setMinimumHeight(40)
+            field.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Expanding,
+                QtWidgets.QSizePolicy.Policy.Fixed,
+            )
+            range_layout.addWidget(label, 0, column)
+            range_layout.addWidget(field, 1, column)
+        range_layout.setRowMinimumHeight(2, 8)
+        skip_layout = QHBoxLayout()
+        skip_layout.setContentsMargins(0, 0, 0, 0)
+        skip_layout.setSpacing(12)
+        skip_label = QLabel(self.tr("Skip statuses:"))
+        skip_layout.addWidget(skip_label)
+        skip_layout.addStretch()
+        self.status_checkboxes = {}
+        for status, text in (
+            (False, self.tr("Pending")),
+            (True, self.tr("Passed")),
+            ("failed", self.tr("Failed")),
+        ):
+            checkbox = QCheckBox(text)
+            checkbox.setChecked(allow_skip and status in skip_statuses)
+            checkbox.setEnabled(allow_skip)
+            self.status_checkboxes[status] = checkbox
+            skip_layout.addWidget(checkbox)
+        if not allow_skip:
+            skip_label.setToolTip(
+                self.tr(
+                    "Status skipping is unavailable for video tracking and propagation."
+                )
+            )
+            for checkbox in self.status_checkboxes.values():
+                checkbox.setToolTip(skip_label.toolTip())
+        range_layout.addLayout(skip_layout, 3, 0, 1, 2)
+        range_layout.setRowMinimumHeight(4, 8)
+        summary = QLabel()
+        summary.setObjectName("rangeSummary")
+
+        def update_summary():
+            selected = self.to_input.value() - self.from_input.value() + 1
+            selected_statuses = self.selected_skip_statuses()
+            skipped = sum(
+                status in selected_statuses
+                for status in (statuses or [False] * image_count)[
+                    self.from_input.value() - 1 : self.to_input.value()
+                ]
+            )
+            summary.setText(
+                self.tr("%s to process, %s skipped")
+                % (selected - skipped, skipped)
+                if selected_statuses
+                else self.tr("%s of %s images selected")
+                % (selected, image_count)
+            )
+
+        for checkbox in self.status_checkboxes.values():
+            checkbox.toggled.connect(update_summary)
+        self.from_input.valueChanged.connect(update_summary)
+        self.to_input.valueChanged.connect(update_summary)
+        update_summary()
+        range_layout.addWidget(
+            summary,
+            5,
+            0,
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+        )
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        cancel_button = QPushButton(self.tr("Cancel"))
+        cancel_button.clicked.connect(self.reject)
+        buttons.addWidget(cancel_button, 1)
+        run_button = QPushButton(self.tr("Run"))
+        run_button.setObjectName("runButton")
+        run_button.setDefault(True)
+        run_button.clicked.connect(self.accept)
+        buttons.addWidget(run_button, 1)
+        range_layout.addLayout(buttons, 5, 1)
+        layout.addLayout(range_layout)
+
+    def selected_skip_statuses(self):
+        return [
+            status
+            for status, checkbox in self.status_checkboxes.items()
+            if checkbox.isChecked()
+        ]
 
 
 class TextInputDialog(QDialog):
@@ -227,6 +391,9 @@ def _reset_batch_processing_state(self):
         "run_tracker",
         "image_index",
         "current_index",
+        "_batch_start_index",
+        "_batch_end_index",
+        "_batch_image_list",
     ):
         if hasattr(self, attribute):
             delattr(self, attribute)
@@ -249,13 +416,25 @@ def save_auto_labeling_result(self, image_file, auto_labeling_result):
             new_shapes = []
             new_description = ""
             new_tags = None
+            new_flags = None
             replace = True
         else:
+            if (
+                self._config.get("canvas", {})
+                .get("rotation", {})
+                .get("reset_out_of_bounds", False)
+            ):
+                image_width, image_height = get_image_size(image_file)
+                for shape in auto_labeling_result.shapes:
+                    shape.reset_rotation_within_bounds(
+                        image_width, image_height
+                    )
             new_shapes = [
                 shape.to_dict() for shape in auto_labeling_result.shapes
             ]
             new_description = auto_labeling_result.description
             new_tags = getattr(auto_labeling_result, "tags", None)
+            new_flags = getattr(auto_labeling_result, "flags", None)
             replace = auto_labeling_result.replace
 
         if osp.exists(label_file):
@@ -263,18 +442,28 @@ def save_auto_labeling_result(self, image_file, auto_labeling_result):
                 data = json.load(f)
 
             if replace:
+                if (
+                    data["shapes"] != new_shapes
+                    or data.get("description", "") != new_description
+                ):
+                    data["checked"] = False
                 data["shapes"] = new_shapes
                 data["description"] = new_description
             else:
+                if new_shapes or new_description:
+                    data["checked"] = False
                 data["shapes"].extend(new_shapes)
                 if "description" in data:
                     data["description"] += new_description
                 else:
                     data["description"] = new_description
             if new_tags is not None:
-                data[IMAGE_TAGS_FIELD] = normalize_image_tags(
+                tags = normalize_image_tags(
                     new_tags, f"auto labeling result for {image_file}"
                 )
+                if data.get(IMAGE_TAGS_FIELD) != tags:
+                    data["checked"] = False
+                data[IMAGE_TAGS_FIELD] = tags
         else:
             if self._config["store_data"]:
                 with open(image_file, "rb") as f:
@@ -289,6 +478,7 @@ def save_auto_labeling_result(self, image_file, auto_labeling_result):
             data = {
                 "version": __version__,
                 "flags": {},
+                "checked": False,
                 "shapes": new_shapes,
                 "imagePath": image_path,
                 "imageData": image_data,
@@ -300,6 +490,15 @@ def save_auto_labeling_result(self, image_file, auto_labeling_result):
                 data[IMAGE_TAGS_FIELD] = normalize_image_tags(
                     new_tags, f"auto labeling result for {image_file}"
                 )
+
+        if new_flags is not None:
+            flags = data.setdefault("flags", {})
+            if any(
+                key not in flags or flags[key] != value
+                for key, value in new_flags.items()
+            ):
+                data["checked"] = False
+            flags.update(new_flags)
 
         with io_open(label_file, "w") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -336,6 +535,8 @@ class BatchProcessingThread(QThread):
 
     def run(self):
         total_images = len(self.image_list)
+        start_index = self.image_index
+        image_count = total_images - start_index
         try:
             while (
                 self.image_index < total_images
@@ -373,9 +574,10 @@ class BatchProcessingThread(QThread):
 
                 save_auto_labeling_result(self.app, image_file, result)
                 self.image_index += 1
+                completed = self.image_index - start_index
                 self.progress_updated.emit(
-                    self.image_index,
-                    f"Progress: {self.image_index}/{total_images}",
+                    completed,
+                    f"Progress: {completed}/{image_count}",
                 )
 
             self.app.image_index = self.image_index
@@ -402,7 +604,8 @@ def process_next_image(self, progress_dialog, batch=True):
     model = self.auto_labeling_widget.model_manager.loaded_model_config[
         "model"
     ]
-    total_images = len(self.image_list)
+    total_images = self._batch_end_index
+    image_count = total_images - self._batch_start_index
     self._progress_dialog = progress_dialog
 
     batch_processing_mode = "default"
@@ -416,10 +619,15 @@ def process_next_image(self, progress_dialog, batch=True):
         skip_detection = (
             self.auto_labeling_widget.button_skip_detection.isChecked()
         )
+        task_images = getattr(self, "_batch_image_list", None)
         self._batch_thread = BatchProcessingThread(
             self,
-            self.image_list,
-            self.image_index,
+            (
+                task_images
+                if task_images is not None
+                else self.image_list[:total_images]
+            ),
+            0 if task_images is not None else self.image_index,
             model_type,
             self.text_prompt,
             self.run_tracker,
@@ -513,9 +721,10 @@ def process_next_image(self, progress_dialog, batch=True):
                 )
 
             self.image_index += 1
-            progress_dialog.setValue(self.image_index)
+            completed = self.image_index - self._batch_start_index
+            progress_dialog.setValue(completed)
             progress_dialog.setLabelText(
-                f"Progress: {self.image_index}/{total_images}"
+                f"Progress: {completed}/{image_count}"
             )
             QApplication.processEvents()
 
@@ -538,12 +747,18 @@ def process_next_image(self, progress_dialog, batch=True):
 
 def show_progress_dialog_and_process(self):
     self.cancel_processing = False
+    task_images = getattr(self, "_batch_image_list", None)
+    image_count = (
+        len(task_images)
+        if task_images is not None
+        else self._batch_end_index - self._batch_start_index
+    )
 
     progress_dialog = QProgressDialog(
         self.tr("Processing..."),
         self.tr("Cancel"),
         0,
-        len(self.image_list),
+        image_count,
         self,
     )
     progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
@@ -553,11 +768,8 @@ def show_progress_dialog_and_process(self):
     progress_dialog.setAutoClose(False)
     progress_dialog.setAutoReset(False)
 
-    initial_progress = min(self.image_index, len(self.image_list))
-    progress_dialog.setValue(initial_progress)
-    progress_dialog.setLabelText(
-        f"Progress: {initial_progress}/{len(self.image_list)}"
-    )
+    progress_dialog.setValue(0)
+    progress_dialog.setLabelText(f"Progress: 0/{image_count}")
     progress_bar = progress_dialog.findChild(QtWidgets.QProgressBar)
 
     if progress_bar:
@@ -575,7 +787,7 @@ def show_progress_dialog_and_process(self):
 
         def update_progress(value):
             if batch_processing_mode != "video":
-                progress_dialog.setLabelText(f"{value}/{len(self.image_list)}")
+                progress_dialog.setLabelText(f"{value}/{image_count}")
 
         progress_bar.valueChanged.connect(update_progress)
 
@@ -667,22 +879,91 @@ def run_all_images(self):
         )
         return
 
-    response = QtWidgets.QMessageBox()
-    response.setIcon(QtWidgets.QMessageBox.Icon.Warning)
-    response.setWindowTitle(self.tr("Confirmation"))
-    response.setText(self.tr("Do you want to process all images?"))
-    response.setStandardButtons(
-        QtWidgets.QMessageBox.StandardButton.Cancel
-        | QtWidgets.QMessageBox.StandardButton.Ok
-    )
-    response.setStyleSheet(get_msg_box_style())
-    if response.exec() != QtWidgets.QMessageBox.StandardButton.Ok:
+    if not self.may_continue():
         return
 
+    config = self.auto_labeling_widget.model_manager.loaded_model_config
+    allow_skip = config["type"] not in _BATCH_PROCESSING_VIDEO_MODELS
+    if config["type"] == "remote_server":
+        allow_skip = config["model"].get_batch_processing_mode() != "video"
+    statuses = [
+        self.file_list_widget.item(index).data(Qt.ItemDataRole.UserRole)
+        for index in range(len(self.image_list))
+    ]
+    saved_statuses = self.settings.value("batch/skip_statuses", []) or []
+    status_values = {"pending": False, "passed": True, "failed": "failed"}
+    current_index = self.fn_to_index[str(self.filename)]
+    response = BatchRangeDialog(
+        len(self.image_list),
+        current_index + 1,
+        parent=self,
+        statuses=statuses,
+        skip_statuses=[
+            status_values[key]
+            for key in saved_statuses
+            if key in status_values
+        ],
+        allow_skip=allow_skip,
+    )
+    if response.exec() != QDialog.DialogCode.Accepted:
+        return
+
+    skip_statuses = response.selected_skip_statuses() if allow_skip else []
+    if allow_skip:
+        self.settings.setValue(
+            "batch/skip_statuses",
+            [
+                key
+                for key, value in status_values.items()
+                if value in skip_statuses
+            ],
+        )
+    task_images = None
+    if skip_statuses:
+        task_images = []
+        for image_file in self.image_list[
+            response.from_input.value() - 1 : response.to_input.value()
+        ]:
+            label_file = osp.splitext(image_file)[0] + ".json"
+            if self.output_dir:
+                label_file = osp.join(
+                    self.output_dir, osp.basename(label_file)
+                )
+            try:
+                data = {}
+                if osp.exists(label_file):
+                    with io_open(label_file, "r") as f:
+                        data = json.load(f)
+                checked = data.get("checked", False)
+                status = "failed" if checked == "failed" else checked is True
+            except (OSError, ValueError, AttributeError) as error:
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    self.tr("Auto Run"),
+                    self.tr("Unable to read annotation status: %s")
+                    % label_file,
+                )
+                logger.error(f"Failed to read annotation status: {error}")
+                return
+            if status not in skip_statuses:
+                task_images.append(image_file)
+        if not task_images:
+            QtWidgets.QMessageBox.information(
+                self,
+                self.tr("Auto Run"),
+                self.tr(
+                    "No images to process with the selected skip statuses."
+                ),
+            )
+            return
+
+    self._batch_image_list = task_images
     logger.info("Start running all images...")
 
-    self.current_index = self.fn_to_index[str(self.filename)]
-    self.image_index = self.current_index
+    self.current_index = current_index
+    self._batch_start_index = response.from_input.value() - 1
+    self._batch_end_index = response.to_input.value()
+    self.image_index = self._batch_start_index
     self.text_prompt = ""
     self.run_tracker = False
 

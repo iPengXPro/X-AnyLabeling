@@ -1,5 +1,359 @@
 # X-AnyLabeling Changelog
 
+## `v4.3.4` (Nov 27, 2026)
+
+X-AnyLabeling 4.3.4 adds optional boundary reset for rotation boxes and improves OCR geometry, training dataset validation, and model export reliability.
+
+### 🚀 New Features
+
+- Optionally reset out-of-bounds rotation boxes after editing and auto-labeling. (#1502)
+
+### 🐛 Bug Fixes
+
+- Preserve tilted PPOCR detection boxes. (#1508)
+- Restore Ultralytics ONNX export and support the legacy end-to-end API.
+- Preserve custom training project directories and normalize default project paths. (#1507)
+- Accept list and text-file dataset splits, and report invalid custom datasets instead of falling back to annotation snapshots. (#1510)
+- Recover model export state after errors and completion races. (#1505)
+
+### 🌟 Contributors
+
+A total of 3 developers contributed to this release.
+
+Thank @CVHub520, @gezerui888 and @SajjadPSavoji
+
+## `v4.3.3` (Nov 15, 2026)
+
+X-AnyLabeling 4.3.3 adds Ctrl-drag box selection and configurable YOLO end-to-end export and inference, and improves canvas responsiveness and brush editing stability.
+
+### 🚀 New Features
+
+- Select multiple shapes with Ctrl-drag box selection. (#1496)
+- Configure end-to-end YOLO export and inference. (#1492)
+
+### 🐛 Bug Fixes
+
+- Prevent crashes after brush contour edits. (#1497)
+- Keep brush polygon mode usable after cancelling a shape. (#1500)
+- Import official DOTA labelTxt headers while preserving validation errors. (#1494)
+- Preserve the first class when importing a classes file with a UTF-8 BOM. (#1495)
+
+### 🛠️ Improvements
+
+- Reduce hover latency on dense polygons and preserve drawing highlights. (#1498)
+- Group consecutive keyboard shape adjustments into a single undo step. (#1496)
+- Update canvas selection and CUDA troubleshooting documentation.
+
+### 🌟 Contributors
+
+A total of 5 developers contributed to this release.
+
+Thank @CVHub520, @GPT-AGI, @PPZPPZ, @DavisH999 and @Qsianuo
+
+## `v4.3.2` (Nov 9, 2026)
+
+X-AnyLabeling 4.3.2 adds review status filters for batch processing and exports, and improves attribute overlays.
+
+### 🚀 New Features
+
+- Skip selected review statuses during batch auto-labeling. (#1487)
+- Filter label exports by review status. (#1489, #1493)
+- Configure the font size of attribute overlays on the canvas.
+
+### 🐛 Bug Fixes
+
+- Fix Alt-wheel brush resizing on Windows. (#1491)
+
+### 🛠️ Improvements
+
+- Improve canvas attribute overlays.
+- Add a setup and usage guide for SAM 3.1 video. (#1484)
+
+### 🌟 Contributors
+
+A total of 2 developers contributed to this release.
+
+Thank @PPZPPZ and @CVHub520
+
+## `v4.3.1` (Nov 3, 2026)
+
+X-AnyLabeling 4.3.1 adds directed relation annotation and an adjustable image grid.
+
+### 🚀 New Features
+
+- Add directed relation annotation with support for remote model predictions.
+- Add an adjustable image grid with optional cell labels. (#1483)
+
+### 🛠️ Improvements
+
+- Document relation annotation and refresh task links and examples in English and Chinese.
+
+### 🌟 Contributors
+
+A total of 2 developers contributed to this release.
+
+Thank @CVHub520 and @MayankBhusal
+
+## `v4.3.0` (Nov 1, 2026)
+
+X-AnyLabeling 4.3.0 adds object-level multi-task attribute annotation and expands OCR workflows, with improved canvas controls and navigation.
+
+### 🚀 New Features
+
+- Add object-level multi-task attribute annotation with AI-assisted labeling and concurrent inference.
+- Integrate Unlimited-OCR-2 with joint multi-page PDF document parsing.
+- Add annotation review status controls to the canvas panel.
+- Support a configurable image navigation step.
+
+### 🐛 Bug Fixes
+
+- Respect the annotation output directory when exporting PPOCR annotations. (#1482)
+- Prevent shortcuts from triggering hidden auto-labeling controls.
+- Limit annotation opacity adjustments to shape fills.
+
+### 🛠️ Improvements
+
+- Improve canvas controls and rotation interactions.
+- Add Settings to the File menu and clarify workflow names.
+- Refresh the interface screenshot in the English and Chinese README files.
+
+### 🌟 Contributors
+
+A total of 2 developers contributed to this release.
+
+Thank @CVHub520 and @zhixuwei
+
+## `v4.2.3` (Oct 30, 2026)
+
+X-AnyLabeling 4.2.3 adds configurable wheel navigation modes, improves magic wand selection, and fixes interface scaling and workflow window handling.
+
+### 🚀 New Features
+
+- Add configurable wheel navigation modes for the canvas.
+
+### 🐛 Bug Fixes
+
+- Prevent UI scaling oscillation by using the top-level window size.
+- Unify workflow dialog exit handling and restore the main window when the dialog closes.
+
+### 🛠️ Improvements
+
+- Optimize magic wand selection and keep it active between shapes.
+
+### 🌟 Contributors
+
+A total of 1 developer contributed to this release.
+
+Thank @CVHub520
+
+## `v4.2.2` (Oct 28, 2026)
+
+X-AnyLabeling 4.2.2 expands canvas annotation and visualization controls and adds remote model result previews and task examples.
+
+### 🚀 New Features
+
+- Support square shape annotation and Shift-constrained square drawing.
+- Show live shape measurements on the canvas.
+- Add label, instance, group, and binary mask display modes.
+- Add WeVisOne-VL result previews and task examples.
+
+### 🐛 Bug Fixes
+
+- Enable horizontal toolbar scrolling with the mouse wheel.
+
+### 🛠️ Improvements
+
+- Add visualization controls to the main toolbar.
+- Enable the image tags panel by default.
+- Document Xiaomi-Lens-0 tasks with verified result screenshots.
+
+### 🌟 Contributors
+
+A total of 1 developer contributed to this release.
+
+Thank @CVHub520
+
+## `v4.2.1` (Oct 26, 2026)
+
+X-AnyLabeling 4.2.1 refreshes the application interface and improves annotation review, canvas interaction, and image switching performance.
+
+### 🚀 New Features
+
+- Add three-state annotation review and object review statuses with shortcuts and search filters.
+- Add session-only locking and bulk visibility controls for labels and shapes.
+- Add an expandable description editor and document text editing.
+- Support smooth zoom, free panning, boundary clipping, and right-button panning while drawing shapes.
+- Support deleting polygon vertices by double-clicking.
+- Adapt interface density to the window size.
+
+### 🐛 Bug Fixes
+
+- Import COCO RLE annotations without silently losing annotations.
+- Translate the video classifier interface through embedded resources.
+- Preserve error fallbacks while allowing interrupts.
+- Prevent false edge hits caused by duplicate polygon vertices and require explicit selection before editing shape vertices.
+- Unlock all items when any label or shape is locked.
+- Fix panel icon visibility and hover behavior in dark themes.
+- Prevent the point cloud shortcuts dialog close button from shrinking.
+
+### 🛠️ Improvements
+
+- Refresh the application interface with rounded panels, hover controls, overlay scrollbars, and refined sidebar and file list interactions.
+- Improve shape metadata labels, vertex colors, and hover outlines, and hide idle polygon start vertices.
+- Optimize image switching and shape rendering.
+- Unify vision foundation model categories in the documentation.
+
+### 🌟 Contributors
+
+A total of 1 developer contributed to this release.
+
+Thank @CVHub520
+
+## `v4.2.0` (Oct 18, 2026)
+
+X-AnyLabeling 4.2.0 adds PCD point cloud support and expands remote grounding model workflows.
+
+### 🚀 New Features
+
+- Add PCD v0.5/v0.7 point cloud loading with ASCII, binary, and binary-compressed data, including optional intensity and packed RGB/RGBA colors. (#1468)
+
+### 🐛 Bug Fixes
+
+- Widen the About dialog so the copyright text is fully visible.
+
+### 🛠️ Improvements
+
+- Support PCD inputs in point cloud export workflows. (#1468)
+- Add Remote-Server setup guides and examples for GroundingPI, GroundAnything, and GroundAnything-VLM, covering detection, grounding, pointing, object points, OCR, document layout, GUI grounding, and visual prompting.
+
+### 🌟 Contributors
+
+A total of 1 developer contributed to this release.
+
+Thank @CVHub520
+
+## `v4.1.3` (Oct 16, 2026)
+
+X-AnyLabeling 4.1.3 improves automatic updates and release packaging while fixing prompt interaction state handling.
+
+### 🚀 New Features
+
+- Reuse published release packages for automatic updates.
+- Reuse macOS disk images for automatic updates.
+
+### 🐛 Bug Fixes
+
+- Reset prompt interaction state when switching auto-labeling models.
+- Include the CLIP BPE vocabulary in Python distributions and executable builds.
+
+### 🛠️ Improvements
+
+- Stop uploading Linux portable tarballs from release workflows.
+
+### 🌟 Contributors
+
+A total of 1 developer contributed to this release.
+
+Thank @CVHub520
+
+## `v4.1.2` (Oct 15, 2026)
+
+X-AnyLabeling 4.1.2 fixes annotation loading and saving issues and simplifies release downloads.
+
+### 🐛 Bug Fixes
+
+- Preserve shape color settings when switching images. (#1465)
+- Resolve image paths correctly when loading annotations. (#1462)
+- Initialize missing label files with the standard schema during chatbot batch saving. (#1461)
+
+### 🛠️ Improvements
+
+- Distribute Windows installers and in-app update packages without standalone executables or portable archives.
+- Consolidate release checksums into a single SHA256SUMS.txt file.
+- Keep Python wheel and source distributions on PyPI instead of duplicating them in GitHub release assets.
+
+### 🌟 Contributors
+
+A total of 2 developers contributed to this release.
+
+Thank @BatmannLv, @CVHub520
+
+## `v4.1.1` (Oct 13, 2026)
+
+X-AnyLabeling 4.1.1 adds installation packages and signed in-app updates while preserving the existing update workflow for source checkouts and single-file builds.
+
+### 🚀 New Features
+
+- Add Windows installers, Linux installation bundles, and macOS DMG packages.
+- Add signed update manifests, verified downloads, update progress, and automatic restart with rollback on startup failure.
+- Connect Check for Updates to the in-app updater for supported installations and add Chinese, Japanese, and Korean translations.
+
+### 🛠️ Improvements
+
+- Validate Qt XCB dependencies before running graphical release tests.
+- List point cloud annotation first in the workflow documentation.
+
+### 🌟 Contributors
+
+A total of 1 developer contributed to this release.
+
+Thank @CVHub520
+
+## `v4.1.0` (Oct 01, 2026)
+
+X-AnyLabeling 4.1.0 introduces a dedicated 3D point cloud annotation workspace, expands classification workflows, and improves everyday annotation and model management.
+
+### 🚀 New Features
+
+- Add 3D point cloud semantic and instance segmentation with brush and polygon selection, class and instance management, automatic saving, and calibrated camera projection. (#162)
+- Add 3D object detection annotation with editable cuboids, top/side/front views, multi-camera support, and dataset import and export workflows.
+- Integrate classification model predictions as image flags and add searchable categories to the image classifier. (#1457)
+- Add a collapsible sidebar with bounded resizing. (#1357)
+- Add a localized, searchable keyboard shortcuts dialog.
+- Allow downloaded model files to be deleted from the model dropdown with localized confirmation dialogs.
+
+### 🐛 Bug Fixes
+
+- Prevent crashes when switching drawing modes with unfinished shapes.
+- Fix point cloud file loading crashes on Windows.
+- Fix RF-DETR top-k selection boundaries and preserve empty selections. (#1450)
+- Remove the broken standalone converter entry point that raised a TypeError.
+- Preserve lazy loading of point cloud modules when adding the keyboard shortcuts dialog.
+
+### 🛠️ Improvements
+
+- Unify auto-labeling model loading while preserving static lazy imports. (#1454)
+- Streamline the AI panel layout and remove its redundant close button.
+- Expand English and Chinese point cloud guides, sample datasets, and classification documentation.
+- Run release tests with a virtual display and software OpenGL rendering for point cloud coverage.
+
+### 🌟 Contributors
+
+A total of 3 developers contributed to this release.
+
+Thank @Anai-Guo, @CVHub520, @MNakahara-ishidatec
+
+## `v4.0.6` (Sep 05, 2026)
+
+X-AnyLabeling 4.0.6 expands external training and model deployment workflows, adds more control to auto-labeling runs, and improves custom model management.
+
+### 🚀 New Features
+
+- Enhance external Ultralytics training with isolated Python workers, environment and device detection, workspace snapshots, reusable organized datasets, WSL path resolution, background execution, improved logs and previews, and deployable ONNX export configurations.
+- Add optional start and end image ranges for Auto Run, with localized controls and validation.
+- Allow custom auto-labeling models to be removed directly from the searchable model dropdown.
+
+### 🐛 Bug Fixes
+
+- Preserve label edit mode after uploading attributes. (#1445)
+- Reset an image's checked status when auto-labeling inference modifies its annotations.
+
+### 🌟 Contributors
+
+A total of 2 developers contributed to this release.
+
+Thank @atirna, @CVHub520
+
 ## `v4.0.5` (Aug 28, 2026)
 
 X-AnyLabeling 4.0.5 improves nested YOLO dataset handling, refines canvas and review visuals, and hardens Windows builds.

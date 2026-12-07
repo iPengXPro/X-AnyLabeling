@@ -4,6 +4,7 @@ import json
 import numpy as np
 import os
 import requests
+import tempfile
 from pathlib import Path
 
 from PyQt6 import QtCore
@@ -60,6 +61,7 @@ class RemoteServer(Model):
         self.reset_tracker_flag = False
 
         self.current_task = None
+        self.preview_paths = {}
 
         # Segment Anything 3
         self.label = None
@@ -207,7 +209,11 @@ class RemoteServer(Model):
         params["epsilon_factor"] = self.epsilon_factor
 
         if text_prompt:
-            params["text_prompt"] = text_prompt.rstrip(".")
+            params["text_prompt"] = (
+                text_prompt
+                if self.current_model_id == "wevisone_vl"
+                else text_prompt.rstrip(".")
+            )
         if self.marks:
             params["marks"] = self.marks
         if self.reset_tracker_flag:
@@ -238,7 +244,13 @@ class RemoteServer(Model):
             )
             response.raise_for_status()
             result = response.json()
-            logger.debug(f"Remote server prediction result: {result}")
+            log_result = dict(result)
+            if "artifacts" in result.get("data", {}):
+                log_result["data"] = dict(result["data"])
+                log_result["data"]["artifacts"] = len(
+                    result["data"]["artifacts"]
+                )
+            logger.debug(f"Remote server prediction result: {log_result}")
 
             data = result.get("data", {})
             shapes = []
@@ -259,22 +271,96 @@ class RemoteServer(Model):
                 for point in shape_data["points"]:
                     shape.add_point(QtCore.QPointF(point[0], point[1]))
 
+                if shape_data.get("shape_id"):
+                    shape.other_data["shape_id"] = shape_data["shape_id"]
                 shapes.append(shape)
 
             description = data.get("description", "")
+            preview_key = (
+                payload["model"],
+                params.get("current_task"),
+                os.path.abspath(image_path) if image_path else None,
+            )
+            self.preview_paths.pop(preview_key, None)
+            if data.get("artifacts"):
+                output_dir = self._save_artifacts(
+                    data["artifacts"], image_path
+                )
+                preview_path = output_dir / "preview.png"
+                if preview_path.exists():
+                    self.preview_paths[preview_key] = str(preview_path)
+                logger.info(f"Exported remote result images: {output_dir}")
 
             replace = data.get("replace")
             if replace is None:
                 replace = self.replace
 
             return AutoLabelingResult(
-                shapes, replace=replace, description=description
+                shapes,
+                replace=replace,
+                description=description,
+                relations=data.get("relations"),
             )
 
         except Exception as e:
             logger.error(f"Remote server error: {e}")
             self.on_message(f"Remote server error: {e}")
             return AutoLabelingResult([], replace=self.replace)
+
+    @staticmethod
+    def _save_artifacts(artifacts, image_path):
+        images = []
+        preview = None
+        for artifact in artifacts:
+            kind = artifact.get("kind")
+            if kind not in {"alpha", "mask", "cutout"}:
+                raise ValueError(f"Unsupported image artifact: {kind}")
+            content = base64.b64decode(artifact["png_base64"], validate=True)
+            if not content.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("Invalid PNG image artifact")
+            decoded = cv2.imdecode(
+                np.frombuffer(content, dtype=np.uint8), cv2.IMREAD_UNCHANGED
+            )
+            if decoded is None:
+                raise ValueError("Invalid PNG image artifact")
+            images.append((kind, content))
+            if kind == "cutout":
+                cutout = decoded
+                if cutout.ndim != 3 or cutout.shape[2] != 4:
+                    raise ValueError("Cutout artifacts require RGBA pixels")
+                if preview is None:
+                    preview = cutout
+                else:
+                    if cutout.shape != preview.shape:
+                        raise ValueError("Cutout dimensions must match")
+                    foreground = cutout[:, :, 3] > preview[:, :, 3]
+                    preview[foreground] = cutout[foreground]
+        source = Path(image_path) if image_path else None
+        output_dir = Path(
+            tempfile.mkdtemp(
+                prefix=(
+                    f"{source.stem}_outputs_" if source else "remote_outputs_"
+                ),
+                dir=source.parent if source else None,
+            )
+        )
+        for index, (kind, content) in enumerate(images):
+            (output_dir / f"{index:03d}_{kind}.png").write_bytes(content)
+        if preview is not None:
+            ok, encoded = cv2.imencode(".png", preview)
+            if not ok:
+                raise ValueError("Failed to encode cutout preview")
+            (output_dir / "preview.png").write_bytes(encoded.tobytes())
+        return output_dir
+
+    def get_preview_path(self, image_path):
+        return self.preview_paths.get(
+            (
+                self.current_model_id,
+                self.current_task,
+                os.path.abspath(image_path) if image_path else None,
+            )
+        )
 
     def _handle_video_prompt(self, image_path, text_prompt):
         """Handle video prompt: initialize or reuse session and add prompt.
@@ -642,6 +728,11 @@ class RemoteServer(Model):
         progress_dialog = (
             getattr(widget, "_progress_dialog", None) if widget else None
         )
+        range_start = self.video_prompt_frame
+        range_end = None
+        if widget and getattr(widget, "_batch_processing_active", False):
+            range_start = widget._batch_start_index
+            range_end = widget._batch_end_index
 
         try:
             stream_url = f"{self.server_url}/v1/video/propagate/stream"
@@ -653,8 +744,10 @@ class RemoteServer(Model):
                 "session_id": self.video_session_id,
                 "model": self.current_model_id,
             }
-            if self.video_prompt_frame is not None:
-                request_json["start_frame"] = self.video_prompt_frame
+            if range_start is not None:
+                request_json["start_frame"] = range_start
+            if range_end is not None:
+                request_json["end_frame"] = range_end - 1
 
             response = requests.post(
                 url=stream_url,
@@ -693,8 +786,8 @@ class RemoteServer(Model):
                 if event_type == "started":
                     total_frames = event.get("total_frames", 0)
                     start_frame_index = event.get("start_frame_index", 0)
-                    start_idx = self.video_prompt_frame or start_frame_index
-                    frames_to_process = total_frames - start_idx
+                    start_idx = range_start or start_frame_index
+                    frames_to_process = (range_end or total_frames) - start_idx
                     if progress_dialog and frames_to_process > 0:
                         progress_dialog.setMaximum(frames_to_process)
                         progress_dialog.setValue(0)
@@ -709,12 +802,16 @@ class RemoteServer(Model):
 
                 elif event_type == "progress":
                     current_frame = event.get("current_frame", 0)
-                    start_idx = self.video_prompt_frame or 0
+                    start_idx = range_start or 0
+                    if range_end is not None and not (
+                        start_idx <= current_frame < range_end
+                    ):
+                        continue
                     relative_frame = current_frame - start_idx
                     if relative_frame < 0:
                         relative_frame = 0
                     display_frame = relative_frame + 1
-                    frames_to_process = total_frames - start_idx
+                    frames_to_process = (range_end or total_frames) - start_idx
 
                     if progress_dialog:
                         try:
@@ -763,6 +860,10 @@ class RemoteServer(Model):
             for frame_idx_str, frame_result in results.items():
                 try:
                     frame_idx = int(frame_idx_str)
+                    if range_end is not None and not (
+                        range_start <= frame_idx < range_end
+                    ):
+                        continue
                     if 0 <= frame_idx < len(image_list):
                         frame_file = image_list[frame_idx]
                         masks = frame_result.get("masks", [])

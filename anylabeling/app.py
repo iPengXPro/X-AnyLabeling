@@ -117,6 +117,12 @@ def main():
     train_worker_parser.add_argument(
         "--payload", required=True, help=argparse.SUPPRESS
     )
+    training_worker_parser = subparsers.add_parser(
+        "training-worker", help=argparse.SUPPRESS
+    )
+    training_worker_parser.add_argument(
+        "--payload", required=True, help=argparse.SUPPRESS
+    )
 
     convert_parser = subparsers.add_parser(
         "convert", help="run conversion tasks"
@@ -285,6 +291,10 @@ def main():
             "anylabeling.services.auto_training.ultralytics.trainer",
             fromlist=["run_training_worker_command"],
         ).run_training_worker_command(args),
+        "training-worker": lambda args: __import__(
+            "anylabeling.services.auto_training.ultralytics.worker",
+            fromlist=["main"],
+        ).main(args.payload),
     }
 
     if args.command and args.command in special:
@@ -303,6 +313,10 @@ def main():
     from anylabeling.views.labeling.utils.qt import apply_application_font
     from anylabeling.views.labeling.utils.update_checker import (
         check_for_updates_async,
+    )
+    from anylabeling.views.labeling.utils.update_controller import (
+        UpdateController,
+        acknowledge_update,
     )
 
     # NOTE: Do not remove this import, it is required for loading translations
@@ -431,11 +445,16 @@ def main():
         output_file=output_file,
         output_dir=output_dir,
     )
+    win.update_controller = UpdateController(win)
+    QtCore.QTimer.singleShot(1000, acknowledge_update)
 
     if not no_auto_update_check:
 
         def delayed_update_check():
-            check_for_updates_async(timeout=5)
+            if win.update_controller.enabled:
+                win.update_controller.check()
+            else:
+                check_for_updates_async(timeout=5)
 
         QtCore.QTimer.singleShot(2000, delayed_update_check)
 

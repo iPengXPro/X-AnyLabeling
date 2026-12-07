@@ -47,6 +47,8 @@ from anylabeling.views.labeling.widgets.api_token_dialog import ApiTokenDialog
 from anylabeling.views.labeling.widgets.remote_server_dialog import (
     RemoteServerDialog,
 )
+from anylabeling.views.labeling.widgets.popup import Popup
+from anylabeling.views.labeling.utils.qt import new_icon, new_icon_path
 from anylabeling.views.labeling.widgets.searchable_model_dropdown import (
     load_json,
     save_json,
@@ -229,6 +231,12 @@ class AutoLabelingWidget(QWidget):
         self.model_dropdown = SearchableModelDropdownPopup(model_data)
         self.model_dropdown.hide()
         self.model_dropdown.modelSelected.connect(self.on_model_selected)
+        self.model_dropdown.modelRemoveRequested.connect(
+            self.on_custom_model_remove_requested
+        )
+        self.model_dropdown.modelDownloadDeleteRequested.connect(
+            self.on_downloaded_model_delete_requested
+        )
         self.model_selection_button.setAutoDefault(False)
         self.model_selection_button.setDefault(False)
         self.model_selection_button.setStyleSheet(get_normal_button_style())
@@ -298,8 +306,10 @@ class AutoLabelingWidget(QWidget):
         # --- Configuration for: edit_text ---
         self.edit_text.setStyleSheet(get_lineedit_style())
         self.edit_text.setToolTip(
-            "Enter text prompt here. Use dots (.) to separate multiple classes.\n"
-            "Example: person.car.bicycle"
+            self.tr(
+                "Enter text prompt here. Use dots (.) to separate multiple classes.\n"
+                "Example: person.car.bicycle"
+            )
         )
 
         # --- Configuration for: button_add_point ---
@@ -342,6 +352,7 @@ class AutoLabelingWidget(QWidget):
         self.button_finish_object.clicked.connect(self.on_finish_clicked)
 
         # --- Configuration for: button_auto_decode ---
+        self.button_auto_decode.setText("AMD")
         self.button_auto_decode.setStyleSheet(get_normal_button_style())
         self.button_auto_decode.clicked.connect(self.on_auto_decode_toggled)
         self.button_auto_decode.setToolTip(
@@ -351,6 +362,7 @@ class AutoLabelingWidget(QWidget):
         )
 
         # --- Configuration for: button_cropping ---
+        self.button_cropping.setText(self.tr("TinyObj"))
         self.button_cropping.setStyleSheet(get_normal_button_style())
         self.button_cropping.clicked.connect(self.on_cropping_toggled)
         self.button_cropping.setToolTip(
@@ -460,6 +472,8 @@ class AutoLabelingWidget(QWidget):
         self.hide_labeling_widgets()
 
         # Handle close button
+        self.button_close.setIcon(new_icon("circle-x"))
+        self.button_close.hide()
         self.button_close.clicked.connect(self.unload_and_hide)
 
         self.auto_labeling_mode_changed.connect(self.update_button_colors)
@@ -649,10 +663,133 @@ class AutoLabelingWidget(QWidget):
 
     def show_model_dropdown(self):
         """Show the model dropdown"""
+        self.refresh_downloaded_models()
         button_pos = self.model_selection_button.mapToGlobal(QPoint(0, 0))
         self.model_dropdown.move(int(button_pos.x()), int(button_pos.y()))
         self.model_dropdown.adjustSize()
         self.model_dropdown.show()
+
+    def refresh_downloaded_models(self):
+        downloaded_models = {
+            config["name"]
+            for config in self.model_manager.get_model_configs()
+            if self.model_manager.get_downloaded_model_files(config["name"])
+        }
+        if downloaded_models == self.model_dropdown.downloaded_models:
+            return
+        self.model_dropdown.downloaded_models = downloaded_models
+        self.model_dropdown.update_models_data(self.model_dropdown.models_data)
+
+    def on_downloaded_model_delete_requested(self, model_name):
+        files = self.model_manager.get_downloaded_model_files(model_name)
+        if not files:
+            self.refresh_downloaded_models()
+            return
+        self.model_dropdown.hide()
+        reply = QMessageBox.question(
+            self,
+            self.tr("Delete downloaded model files"),
+            "\n".join(
+                self.tr(
+                    'Are you sure you want to permanently delete "{path}"?'
+                ).format(path=path)
+                for path in files
+            )
+            + "\n\n"
+            + self.tr(
+                "If needed, these files can be downloaded again "
+                "the next time you use this model."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        loaded_model = self.model_manager.loaded_model_config or {}
+        was_loaded = loaded_model.get("name") == model_name
+        try:
+            self.model_manager.delete_downloaded_model_files(model_name)
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(
+                self, self.tr("Could not delete model files"), str(error)
+            )
+        else:
+            popup = Popup(
+                self.tr("Model files deleted successfully."),
+                self.parent,
+                icon=new_icon_path("copy-green", "svg"),
+            )
+            popup.show_popup(self.parent)
+        if was_loaded and self.model_manager.loaded_model_config is None:
+            for models in self.model_dropdown.models_data.values():
+                for data in models.values():
+                    data["selected"] = False
+            self.model_dropdown.save_models_data()
+            self.reset_auto_labeling_interaction()
+            self.hide_labeling_widgets()
+            self.model_selection_button.setText(self.tr("No Model"))
+            self.model_selection_button.setEnabled(True)
+        self.refresh_downloaded_models()
+
+    def load_custom_model_config(self, config_file):
+        self.reset_auto_labeling_interaction()
+        # Unload current model first
+        self.model_manager.unload_model()
+        self.hide_labeling_widgets()
+        if not self.model_manager.load_custom_model(config_file):
+            self.model_selection_button.setText(self.tr("No Model"))
+            return False
+
+        with open(config_file, "r", encoding="utf-8") as stream:
+            config_info = yaml.safe_load(stream)
+        if not config_info["name"].startswith("_custom_"):
+            config_info["name"] = f"_custom_{config_info['name']}"
+
+        # update model_info
+        self.model_info[config_info["name"]] = {
+            "display_name": config_info["display_name"],
+            "config_path": config_file,
+        }
+        # update model_data
+        models_data = self.init_model_data()
+        models_data["Custom"]["load_custom_model"]["selected"] = False
+        models_data["Custom"][config_info["name"]] = {
+            "selected": True,
+            "favorite": False,
+            "display_name": config_info["display_name"],
+            "config_path": config_file,
+        }
+        save_json({"models_data": models_data}, _get_models_config_path())
+        self.model_dropdown.update_models_data(models_data)
+
+        self.model_selection_button.setText(config_info["display_name"])
+        self.model_selection_button.setEnabled(False)
+        return True
+
+    def on_custom_model_remove_requested(self, model_name):
+        models_data = self.model_dropdown.models_data
+        custom_models = models_data.get("Custom", {})
+        if (
+            model_name == "load_custom_model"
+            or model_name not in custom_models
+        ):
+            return
+        loaded_model = self.model_manager.loaded_model_config or {}
+        was_selected = custom_models[model_name].get("selected", False)
+        was_loaded = loaded_model.get("name") == model_name
+        if not self.model_manager.remove_custom_model(model_name):
+            return
+
+        del custom_models[model_name]
+        self.model_info.pop(model_name, None)
+        self.model_dropdown.save_models_data()
+        self.model_dropdown.remove_model_item(model_name)
+
+        if was_loaded or (was_selected and not loaded_model):
+            self.reset_auto_labeling_interaction()
+            self.hide_labeling_widgets()
+            self.model_selection_button.setText(self.tr("No Model"))
+            self.model_selection_button.setEnabled(True)
 
     def on_model_selected(self, provider, model_name):
         """Handle the model selected event"""
@@ -704,53 +841,14 @@ class AutoLabelingWidget(QWidget):
                     return
 
         if model_name == "load_custom_model":
-            # Unload current model first
-            self.model_manager.unload_model()
-
             # Open file dialog to select "config.yaml" file for model
             file_dialog = QFileDialog(self)
             file_dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
             file_dialog.setNameFilter("Config file (*.yaml)")
 
             if file_dialog.exec():
-                self.hide_labeling_widgets()
                 config_file = file_dialog.selectedFiles()[0]
-                flag = self.model_manager.load_custom_model(config_file)
-                if not flag:
-                    self.model_selection_button.setText("No Model")
-                    return
-
-                # update model_info
-                with open(config_file, "r", encoding="utf-8") as f:
-                    config_info = yaml.safe_load(f)
-
-                if not config_info["name"].startswith("_custom_"):
-                    config_info["name"] = f"_custom_{config_info['name']}"
-
-                self.model_info[config_info["name"]] = {
-                    "display_name": config_info["display_name"],
-                    "config_path": config_file,
-                }
-
-                # update model_data
-                models_data = self.init_model_data()
-                models_data["Custom"]["load_custom_model"]["selected"] = False
-                models_data["Custom"][config_info["name"]] = {
-                    "selected": True,
-                    "favorite": False,
-                    "display_name": config_info["display_name"],
-                    "config_path": config_file,
-                }
-                save_json(
-                    {"models_data": models_data}, _get_models_config_path()
-                )
-                self.model_dropdown.update_models_data(models_data)
-
-                self.clear_auto_labeling_action_requested.emit()
-                self.model_selection_button.setText(
-                    config_info["display_name"]
-                )
-                self.model_selection_button.setEnabled(False)
+                self.load_custom_model_config(config_file)
 
                 # Save last model config for session restore
                 try:
@@ -790,7 +888,7 @@ class AutoLabelingWidget(QWidget):
 
             return
 
-        self.clear_auto_labeling_action_requested.emit()
+        self.reset_auto_labeling_interaction()
         self.model_selection_button.setText(
             self.model_info[model_name]["display_name"]
         )
@@ -899,6 +997,16 @@ class AutoLabelingWidget(QWidget):
                 self.add_neg_rect.setStyleSheet(
                     get_toggle_button_style(button_color="#FFB6C1")
                 )
+
+    def reset_auto_labeling_interaction(self):
+        self.skip_auto_prediction = False
+        self.button_auto_decode.setChecked(False)
+        self.on_auto_decode_toggled()
+        self.clear_auto_decode_requested.emit()
+        if self.auto_labeling_mode != AutoLabelingMode.NONE:
+            self.parent.set_edit_mode()
+        else:
+            self.clear_auto_labeling_action_requested.emit()
 
     def set_auto_labeling_mode(self, edit_mode, shape_type=None):
         """Set auto labeling mode"""
@@ -1604,6 +1712,7 @@ class AutoLabelingWidget(QWidget):
         self._set_combobox_tooltip(self.remote_server_select_combobox)
         model_id = self.remote_server_select_combobox.currentData()
         if model_id:
+            self.reset_auto_labeling_interaction()
             self.model_manager.set_remote_server_model(model_id)
             self.update_remote_server_widgets(model_id)
 
@@ -1805,10 +1914,6 @@ class AutoLabelingWidget(QWidget):
     def on_auto_decode_toggled(self):
         """Handle AMD button toggle"""
         is_checked = self.button_auto_decode.isChecked()
-        self.button_auto_decode.setText(
-            "AMD (On)" if is_checked else "AMD (Off)"
-        )
-
         if is_checked:
             self.button_auto_decode.setStyleSheet(
                 get_toggle_button_style(button_color="#87CEEB")
@@ -1821,10 +1926,6 @@ class AutoLabelingWidget(QWidget):
     def on_cropping_toggled(self):
         """Handle TinyObj button toggle"""
         is_checked = self.button_cropping.isChecked()
-        self.button_cropping.setText(
-            self.tr("TinyObj (On)") if is_checked else self.tr("TinyObj (Off)")
-        )
-
         if is_checked:
             self.button_cropping.setStyleSheet(
                 get_toggle_button_style(button_color="#F8E003")

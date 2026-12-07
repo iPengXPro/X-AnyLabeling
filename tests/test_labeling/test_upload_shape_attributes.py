@@ -84,9 +84,7 @@ class TestUploadShapeAttributes(unittest.TestCase):
                 "unknown widget property",
                 {
                     "car": {"color": ["red"]},
-                    "__widget_types__": {
-                        "car": {"visibility": "radiobutton"}
-                    },
+                    "__widget_types__": {"car": {"visibility": "radiobutton"}},
                 },
                 [
                     "label='car'",
@@ -116,9 +114,7 @@ class TestUploadShapeAttributes(unittest.TestCase):
                 "empty radiobutton",
                 {
                     "car": {"visibility": []},
-                    "__widget_types__": {
-                        "car": {"visibility": "radiobutton"}
-                    },
+                    "__widget_types__": {"car": {"visibility": "radiobutton"}},
                 },
                 ["property='visibility'", "widget_type='radiobutton'"],
             ),
@@ -126,9 +122,7 @@ class TestUploadShapeAttributes(unittest.TestCase):
                 "invalid lineedit",
                 {
                     "car": {"vehicle_id": []},
-                    "__widget_types__": {
-                        "car": {"vehicle_id": "lineedit"}
-                    },
+                    "__widget_types__": {"car": {"vehicle_id": "lineedit"}},
                 },
                 ["widget_type='lineedit'", "expected='a string'"],
             ),
@@ -136,9 +130,7 @@ class TestUploadShapeAttributes(unittest.TestCase):
                 "invalid group_id",
                 {
                     "car": {"occluded_by": ["1"]},
-                    "__widget_types__": {
-                        "car": {"occluded_by": "group_id"}
-                    },
+                    "__widget_types__": {"car": {"occluded_by": "group_id"}},
                 },
                 ["widget_type='group_id'", "expected='an empty list'"],
             ),
@@ -182,15 +174,19 @@ class TestUploadShapeAttributes(unittest.TestCase):
                 _settings_runtime_applier=runtime_applier,
             )
 
-            with patch.object(
-                QtWidgets.QFileDialog,
-                "getOpenFileName",
-                return_value=(file.name, ""),
-            ), patch(
-                "anylabeling.views.labeling.utils.upload.Popup"
-            ) as popup, patch(
-                "anylabeling.views.labeling.utils.upload.logger.error"
-            ) as log_error:
+            with (
+                patch.object(
+                    QtWidgets.QFileDialog,
+                    "getOpenFileName",
+                    return_value=(file.name, ""),
+                ),
+                patch(
+                    "anylabeling.views.labeling.utils.upload.Popup"
+                ) as popup,
+                patch(
+                    "anylabeling.views.labeling.utils.upload.logger.error"
+                ) as log_error,
+            ):
                 upload_shape_attrs_file(widget, 128)
 
             self.assertIs(widget.attributes, attributes)
@@ -207,7 +203,7 @@ class TestUploadShapeAttributes(unittest.TestCase):
                 popup.return_value.show_popup.call_args.kwargs,
             )
 
-    def test_valid_upload_rebuilds_open_attribute_panel(self):
+    def test_valid_upload_preserves_object_attributes(self):
         with tempfile.NamedTemporaryFile(
             mode="w", suffix=".json", encoding="utf-8"
         ) as file:
@@ -251,26 +247,25 @@ class TestUploadShapeAttributes(unittest.TestCase):
             LabelingWidget.update_attributes(widget, 0)
             old_container = widget.grid_layout_container
 
-            with patch.object(
-                QtWidgets.QFileDialog,
-                "getOpenFileName",
-                return_value=(file.name, ""),
-            ), patch("anylabeling.views.labeling.utils.upload.Popup"):
+            with (
+                patch.object(
+                    QtWidgets.QFileDialog,
+                    "getOpenFileName",
+                    return_value=(file.name, ""),
+                ),
+                patch("anylabeling.views.labeling.utils.upload.Popup"),
+            ):
                 upload_shape_attrs_file(widget, 128)
 
-            self.assertIsNot(widget.grid_layout_container, old_container)
-            combo = widget.grid_layout_container.findChild(
-                QtWidgets.QComboBox
-            )
+            self.assertIs(widget.grid_layout_container, old_container)
             self.assertEqual(
-                [combo.itemText(index) for index in range(combo.count())],
-                ["small", "large"],
+                widget.attributes, {"car": {"size": ["small", "large"]}}
             )
-            self.assertEqual(shape.attributes["size"], "small")
-            widget.save_attributes.assert_called_once_with([shape])
-            widget.hide_attributes_panel.assert_not_called()
+            self.assertEqual(shape.attributes, {"color": "red"})
+            widget.save_attributes.assert_not_called()
+            widget.shape_attributes.show.assert_not_called()
 
-    def test_repeated_upload_keeps_auto_switch_signal_state_consistent(self):
+    def test_upload_preserves_auto_switch_signal_state(self):
         with tempfile.NamedTemporaryFile(
             mode="w", suffix=".json", encoding="utf-8"
         ) as file:
@@ -292,9 +287,7 @@ class TestUploadShapeAttributes(unittest.TestCase):
                             "auto_switch_to_edit_mode": initially_enabled
                         },
                         unique_label_list=SimpleNamespace(
-                            find_items_by_label=Mock(
-                                return_value=[object()]
-                            )
+                            find_items_by_label=Mock(return_value=[object()])
                         ),
                         shape_attributes=SimpleNamespace(show=Mock()),
                         scroll_area=SimpleNamespace(show=Mock()),
@@ -304,13 +297,16 @@ class TestUploadShapeAttributes(unittest.TestCase):
                     widget._settings_runtime_applier = applier
                     applier.set_auto_switch_to_edit_mode(initially_enabled)
 
-                    with patch.object(
-                        QtWidgets.QFileDialog,
-                        "getOpenFileName",
-                        return_value=(file.name, ""),
-                    ), patch(
-                        "anylabeling.views.labeling.utils.upload.Popup"
-                    ) as popup:
+                    with (
+                        patch.object(
+                            QtWidgets.QFileDialog,
+                            "getOpenFileName",
+                            return_value=(file.name, ""),
+                        ),
+                        patch(
+                            "anylabeling.views.labeling.utils.upload.Popup"
+                        ) as popup,
+                    ):
                         upload_shape_attrs_file(widget, 128)
                         upload_shape_attrs_file(widget, 128)
 
@@ -322,15 +318,24 @@ class TestUploadShapeAttributes(unittest.TestCase):
                             for call in calls
                         )
                     )
-                    self.assertFalse(widget._auto_switch_signal_connected)
+                    self.assertEqual(
+                        widget._auto_switch_signal_connected,
+                        initially_enabled,
+                    )
                     self.assertEqual(
                         widget._config["auto_switch_to_edit_mode"],
                         initially_enabled,
                     )
                     canvas.mode_changed.emit()
-                    set_edit_mode.assert_not_called()
+                    self.assertEqual(
+                        set_edit_mode.call_count,
+                        1 if initially_enabled else 0,
+                    )
 
                     applier.set_auto_switch_to_edit_mode(True)
                     canvas.mode_changed.emit()
 
-                    set_edit_mode.assert_called_once_with()
+                    self.assertEqual(
+                        set_edit_mode.call_count,
+                        2 if initially_enabled else 1,
+                    )

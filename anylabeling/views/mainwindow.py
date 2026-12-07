@@ -39,7 +39,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(__appname__)
 
         main_layout = QVBoxLayout()
-        main_layout.setContentsMargins(10, 10, 10, 10)
+        main_layout.setContentsMargins(10, 2, 10, 10)
         self.labeling_widget = LabelingWrapper(
             self,
             config=config,
@@ -71,6 +71,8 @@ class MainWindow(QMainWindow):
         self.labeling_widget.closeEvent(event)
         if not event.isAccepted():
             return
+        if hasattr(self, "update_controller"):
+            self.update_controller.prepare_for_close()
         if self._is_wsl_environment:
             self.settings.remove("window/size")
             self.settings.remove("window/position")
