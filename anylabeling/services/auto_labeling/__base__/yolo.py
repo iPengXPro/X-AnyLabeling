@@ -936,7 +936,8 @@ class YOLO(Model):
 
         # Dispatch to sliding window if enabled
         if self.sliding_window_enabled and self.task in ["det", "obb"]:
-            return self.predict_shapes_sliding_window(image)
+            shapes = self.predict_shapes_sliding_window(image)
+            return AutoLabelingResult(shapes, replace=self.replace)
 
         self.image_shape = image.shape
         if self.model_type == "u_rtdetr":

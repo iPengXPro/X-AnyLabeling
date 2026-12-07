@@ -927,9 +927,52 @@ class AutoLabelingWidget(QWidget):
                     )
                     return
 
+            # If the canvas already has annotations, ask the user whether to
+            # overwrite them or append the inference result. If there are no
+            # annotations, just overwrite (normal inference).
+            if self.parent.canvas.shapes:
+                msg_box = QMessageBox(self)
+                msg_box.setWindowTitle(self.tr("Auto Labeling"))
+                msg_box.setIcon(QMessageBox.Icon.Question)
+                msg_box.setText(
+                    self.tr(
+                        "The current image already contains annotations.\n"
+                        "Do you want to overwrite them or append the "
+                        "inference result?"
+                    )
+                )
+                overwrite_btn = msg_box.addButton(
+                    self.tr("Overwrite"), QMessageBox.ButtonRole.YesRole
+                )
+                append_btn = msg_box.addButton(
+                    self.tr("Append"), QMessageBox.ButtonRole.NoRole
+                )
+                cancel_btn = msg_box.addButton(
+                    self.tr("Cancel"), QMessageBox.ButtonRole.RejectRole
+                )
+                msg_box.setDefaultButton(append_btn)
+                msg_box.exec()
+                clicked = msg_box.clickedButton()
+                if clicked == cancel_btn:
+                    return
+                # Append -> preserve existing annotations (replace=False);
+                # Overwrite -> clear them (replace=True).
+                self._set_preserve_annotations_state(clicked == append_btn)
+            else:
+                # No existing annotations: plain inference overwrites the
+                # (empty) canvas, so keep the preserve toggle off.
+                self._set_preserve_annotations_state(False)
+
             self.model_manager.predict_shapes_threading(
                 self.parent.image, self.parent.filename
             )
+
+    def _set_preserve_annotations_state(self, state):
+        """Sync the preserve-annotations toggle and backend to ``state``."""
+        if self.toggle_preserve_existing_annotations.isChecked() != state:
+            self.toggle_preserve_existing_annotations.setChecked(state)
+        else:
+            self.on_preserve_existing_annotations_state_changed(state)
 
     def on_segment_everything_clicked(self):
         """Trigger prompt-free full-image segmentation."""
