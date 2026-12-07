@@ -9,7 +9,6 @@ from anylabeling.app_info import __preferred_device__
 from anylabeling.views.labeling.shape import Shape
 from anylabeling.views.labeling.logger import logger
 from anylabeling.views.labeling.utils.opencv import qt_img_to_rgb_cv_img
-from anylabeling.views.common.device_manager import device_manager
 from .model import Model
 from .types import AutoLabelingResult
 from .pose.dwpose_onnx import inference_pose
@@ -71,16 +70,13 @@ class YOLOX_DWPose(Model):
         if "OMP_NUM_THREADS" in os.environ:
             sess_opts.inter_op_num_threads = int(os.environ["OMP_NUM_THREADS"])
 
-        # Use device_manager to check if OpenCV CUDA is available
-        opencv_cuda_available = device_manager.is_opencv_cuda_available()
-        if __preferred_device__ == "GPU" and opencv_cuda_available:
+        # Both stages run on ONNX Runtime, so the provider only depends on
+        # the preferred device (already validated against ORT's providers).
+        # OpenCV CUDA is irrelevant here: this model does not use cv2.dnn.
+        if __preferred_device__ == "GPU":
             ox_providers = ["CUDAExecutionProvider"]
         else:
             ox_providers = ["CPUExecutionProvider"]
-            if __preferred_device__ == "GPU" and not opencv_cuda_available:
-                logger.warning(
-                    "OpenCV CUDA not available. Falling back to CPU for OpenCV models."
-                )
 
         self.det_net = ort.InferenceSession(
             det_model_abs_path,
@@ -193,6 +189,7 @@ class YOLOX_DWPose(Model):
         results = self.det_rescale(predictions, ratio)
 
         # Pose Estimation
+        final_boxes, final_scores, final_cls_inds = [], [], []
         if results is not None:
             final_boxes, final_scores, final_cls_inds = (
                 results[:, :4],
@@ -203,14 +200,29 @@ class YOLOX_DWPose(Model):
             iscat = final_cls_inds == self.det_cat_ids
             isbbox = [i and j for (i, j) in zip(isscore, iscat)]
             final_boxes = final_boxes[isbbox]
+            final_scores = final_scores[isbbox]
+            final_cls_inds = final_cls_inds[isbbox]
 
-            keypoints, scores = inference_pose(
-                self.pose_net,
-                final_boxes,
-                cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
-                self.pose_input_size,
+        # No usable detection: run pose estimation on the whole image, the
+        # same fallback the DWPose preprocessor uses for an empty box list.
+        whole_image = len(final_boxes) == 0
+        if whole_image:
+            logger.info(
+                "No object detected, run pose estimation on the whole image"
             )
-            keypoints, scores = self.pose_rescale(keypoints, scores)
+            height, width = image.shape[:2]
+            final_boxes = np.array([[0, 0, width, height]], dtype=np.float32)
+            # Placeholders: the fallback box is not a real detection.
+            final_scores = np.array([1.0], dtype=np.float32)
+            final_cls_inds = np.array([self.det_cat_ids], dtype=np.float32)
+
+        keypoints, scores = inference_pose(
+            self.pose_net,
+            final_boxes,
+            cv2.cvtColor(image, cv2.COLOR_RGB2BGR),
+            self.pose_input_size,
+        )
+        keypoints, scores = self.pose_rescale(keypoints, scores)
 
         # Output
         shapes = []
@@ -218,7 +230,7 @@ class YOLOX_DWPose(Model):
         for box, _, cls_inds, kpt_points, kpt_scores in zip(
             final_boxes, final_scores, final_cls_inds, keypoints, scores
         ):
-            if self.draw_det_box:
+            if self.draw_det_box and not whole_image:
                 x1, y1, x2, y2 = box
                 rectangle_shape = Shape(
                     label=str(self.det_classes[int(cls_inds)]),
@@ -249,7 +261,9 @@ class YOLOX_DWPose(Model):
 
             group_id += 1  # 下一个检测对象使用新的 group_id
 
-        result = AutoLabelingResult(shapes, replace=True)
+        # An empty whole-image fallback must not wipe existing annotations.
+        replace = bool(shapes) or not whole_image
+        result = AutoLabelingResult(shapes, replace=replace)
 
         return result
 
